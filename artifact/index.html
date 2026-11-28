@@ -46,6 +46,9 @@ h1 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: c
 .game:focus-visible { outline: 4px solid var(--fg); outline-offset: 4px; }
 .venom { background: linear-gradient(160deg, var(--venom), var(--venom-2)); }
 .shin { background: linear-gradient(160deg, var(--shin), var(--shin-2)); }
+.col2 { background: linear-gradient(160deg, #3f8f4a, #1d3a24); }
+.col2 .name { color: #ffd95a; }
+.col2 .play { color: #1d3a24; }
 .who { align-self: flex-start; font-size: 13px; font-weight: 700; letter-spacing: .08em; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.16); }
 .name { font-family: var(--font-display); font-weight: 800; font-size: clamp(26px, 3.6vw, 34px); line-height: 1.25; }
 .venom .name { color: var(--venom-ink); }
@@ -68,6 +71,13 @@ h1 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: c
   </header>
 
   <div class="games">
+    <a class="game col2" href="collector.html">
+      <span class="art" aria-hidden="true">🧪</span>
+      <span class="who">つくりかけ</span>
+      <span class="name">ベノム・コレクター2</span>
+      <span class="desc">まちを でて くさむらを あるき、どくの いきものを つかまえて そだてよう。いまは まんなかの まちと きたの もりまで。スマホは たてむきで。</span>
+      <span class="play">あそぶ ▶</span>
+    </a>
     <a class="game venom" href="venom.html">
       <span class="art" aria-hidden="true">🦂</span>
       <span class="name">ベノムモンスター</span>
