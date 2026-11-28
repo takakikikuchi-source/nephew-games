@@ -38,7 +38,8 @@ export interface GameMap {
   objs: MapObj[];
   npcs: Npc[];
   warps: Warp[];
-  wild?: { lv: [number, number]; pool: 'center' | AreaId };
+  wild?: { lv?: [number, number]; pool: 'center' | AreaId; dungeon?: boolean };
+  dark?: boolean;
   heal?: { x: number; y: number }; // たおれたときに もどる ばしょ
   bg: string; // たたかいの はいけい
   town?: boolean;
@@ -64,15 +65,16 @@ function town(): GameMap {
   const W = 20;
   const H = 18;
   const g = grid(W, H);
-  border(g, [[9, 0], [10, 0], [9, 17], [10, 17], [0, 8], [0, 9], [19, 8], [19, 9]]);
+  border(g, [[12, 0], [13, 0], [9, 17], [10, 17], [0, 8], [0, 9], [19, 8], [19, 9]]);
   rect(g, 6, 8, 13, 13, 's');
-  rect(g, 9, 1, 10, 7, '_');
+  rect(g, 9, 6, 10, 7, '_');
+  rect(g, 12, 1, 13, 7, '_');
   rect(g, 9, 14, 10, 16, '_');
   rect(g, 1, 8, 5, 9, '_');
   rect(g, 14, 8, 18, 9, '_');
   rect(g, 2, 7, 3, 7, '_');
   rect(g, 16, 7, 16, 7, '_');
-  for (const [x, y] of [[2, 12], [3, 13], [5, 15], [12, 2], [6, 3], [17, 15], [14, 16]]) g[y][x] = 'f';
+  for (const [x, y] of [[2, 12], [3, 13], [5, 15], [6, 3], [17, 15], [14, 16]]) g[y][x] = 'f';
   return {
     id: 'town',
     name: 'まんなかの{町|まち}',
@@ -96,14 +98,13 @@ function town(): GameMap {
       { id: 'heal', x: 2, y: 7, dir: 0, look: 'hue-rotate(300deg)', act: 'heal' },
       { id: 'boxlady', x: 17, y: 7, dir: 0, look: 'hue-rotate(200deg)', act: 'box' },
       { id: 'kid', x: 5, y: 11, dir: 1, look: 'hue-rotate(250deg) saturate(1.3)', talk: ['「くさむらに いる {生|い}き{物|もの}は、ちかづくと おいかけて くるよ！」', '「よわらせて、{毒|どく}を ためると ビンで つかまえやすいんだって」'] },
-      { id: 'man', x: 13, y: 6, dir: 0, look: 'hue-rotate(20deg) brightness(.85)', talk: ['「まんなかの タワーには、すごく {強|つよ}い キメラが いるらしい…」', '「4つの エリアの ボスを たおさないと、とびらは ひらかないんだ」'] },
-      { id: 'gateN', x: 9, y: 1, dir: 0, look: 'hue-rotate(100deg) brightness(.8)', talk: ['「この さきは {北|きた}の もり。いまは みちを なおしているんだ。もう すこし まってね！」'] },
+      { id: 'man', x: 6, y: 6, dir: 0, look: 'hue-rotate(20deg) brightness(.85)', talk: ['「まんなかの タワーには、すごく {強|つよ}い キメラが いるらしい…」', '「4つの エリアの ボスを たおさないと、とびらは ひらかないんだ」'] },
     ],
     warps: [
       { x: 9, y: 17, to: 'field0', tx: 9, ty: 1, dir: 0 },
       { x: 10, y: 17, to: 'field0', tx: 10, ty: 1, dir: 0 },
-      { x: 9, y: 0, to: 'town', tx: 9, ty: 1, dir: 0, lock: 'みちを なおしているよ。もう すこし まってね！' },
-      { x: 10, y: 0, to: 'town', tx: 10, ty: 1, dir: 0, lock: 'みちを なおしているよ。もう すこし まってね！' },
+      { x: 12, y: 0, to: 'mori_town', tx: 7, ty: 14, dir: 2 },
+      { x: 13, y: 0, to: 'mori_town', tx: 8, ty: 14, dir: 2 },
       { x: 0, y: 8, to: 'town', tx: 1, ty: 8, dir: 1, lock: '{西|にし}の ジャングルへの みちは、まだ つくっているよ。' },
       { x: 0, y: 9, to: 'town', tx: 1, ty: 9, dir: 1, lock: '{西|にし}の ジャングルへの みちは、まだ つくっているよ。' },
       { x: 19, y: 8, to: 'town', tx: 18, ty: 8, dir: 3, lock: '{東|ひがし}の さばくへの みちは、まだ つくっているよ。' },
@@ -148,7 +149,107 @@ function field0(): GameMap {
   };
 }
 
-export const MAPS: Record<string, GameMap> = { town: town(), field0: field0() };
+// ---------------- 北：もり ----------------
+function moriTown(): GameMap {
+  const g = grid(16, 16);
+  border(g, [[7, 0], [8, 0], [7, 15], [8, 15]]);
+  rect(g, 7, 1, 8, 14, '_');
+  rect(g, 3, 7, 13, 7, '_');
+  for (const [x, y] of [[2, 12], [12, 11], [5, 13], [10, 3]]) g[y][x] = 'f';
+  return {
+    id: 'mori_town', name: 'もりの{町|まち}', area: 'mori', rows: rows(g), town: true, bg: 'forest', heal: { x: 3, y: 7 },
+    objs: [
+      { k: 'house1', x: 0.6, y: 1.9, solid: [1, 2, 5, 4], door: { x: 3, y: 6, act: 'heal' } },
+      { k: 'house2', x: 10.6, y: 1.9, solid: [11, 2, 5, 4], door: { x: 13, y: 6, act: 'box' } },
+      { k: 'stall', x: 10, y: 9.2, solid: [10, 10, 5, 3] },
+      { k: 'sign', x: 6, y: 12, solid: [6, 12, 1, 1], text: ['かんばん「もりの {町|まち}」', 'きたの もりの おくに「{大木|たいぼく}の どうくつ」が ある。', 'どうくつの いちばん おくには、マングースが いるらしい。'] },
+    ],
+    npcs: [
+      { id: 'shop', x: 12, y: 13, dir: 0, look: 'hue-rotate(140deg)', act: 'shop' },
+      { id: 'old', x: 4, y: 10, dir: 1, look: 'hue-rotate(60deg) brightness(.8)', talk: ['「マングースは ヘビの {毒|どく}に つよいんじゃ。{毒|どく}が たまりにくいぞ」', '「マングースは ほにゅう{類|るい}。クモ・サソリや {鳥|とり}の わざが よく きくはずじゃ」'] },
+    ],
+    warps: [
+      { x: 7, y: 15, to: 'town', tx: 12, ty: 1, dir: 0 },
+      { x: 8, y: 15, to: 'town', tx: 13, ty: 1, dir: 0 },
+      { x: 7, y: 0, to: 'mori_field', tx: 10, ty: 26, dir: 2 },
+      { x: 8, y: 0, to: 'mori_field', tx: 11, ty: 26, dir: 2 },
+    ],
+  };
+}
+
+function moriField(): GameMap {
+  const g = grid(22, 28);
+  border(g, [[10, 27], [11, 27]]);
+  rect(g, 10, 4, 11, 26, '_');
+  rect(g, 2, 2, 8, 7, ',');
+  rect(g, 14, 3, 19, 9, ',');
+  rect(g, 2, 11, 7, 16, ',');
+  rect(g, 14, 13, 20, 18, ',');
+  rect(g, 2, 20, 8, 25, ',');
+  rect(g, 14, 22, 19, 25, ',');
+  rect(g, 3, 9, 6, 10, '~');
+  rect(g, 16, 19, 19, 20, '~');
+  for (const [x, y] of [[1, 9], [8, 10], [8, 11], [9, 15], [12, 11], [13, 12], [12, 20], [9, 21], [13, 7], [8, 17], [1, 18], [20, 11]]) g[y][x] = '#';
+  for (const [x, y] of [[12, 16], [9, 8], [5, 18]]) g[y][x] = 'f';
+  g[14][12] = 'r';
+  return {
+    id: 'mori_field', name: '{北|きた}：もり', area: 'mori', rows: rows(g), bg: 'forest',
+    wild: { pool: 'mori' },
+    objs: [
+      { k: 'cave', x: 9.5, y: 0.6, solid: [10, 1, 2, 2], door: { x: 10, y: 3, act: 'go:mori_d1:9:18:2' } },
+      { k: 'sign', x: 12, y: 24, solid: [12, 24, 1, 1], text: ['かんばん「{北|きた}：もり」', 'みちの さきに「{大木|たいぼく}の どうくつ」。', 'どうくつの なかの {生|い}き{物|もの}は、すこし {強|つよ}いぞ。'] },
+    ],
+    npcs: [{ id: 'boy', x: 12, y: 18, dir: 3, look: 'hue-rotate(200deg)', talk: ['「もりには {虫|むし}や クモが いっぱい！ {両生類|りょうせいるい}の わざが よく きくよ」'] }],
+    warps: [
+      { x: 10, y: 27, to: 'mori_town', tx: 7, ty: 1, dir: 0 },
+      { x: 11, y: 27, to: 'mori_town', tx: 8, ty: 1, dir: 0 },
+    ],
+  };
+}
+
+function moriDungeon1(): GameMap {
+  const g = grid(19, 20, '#');
+  rect(g, 8, 15, 10, 18, '_');
+  rect(g, 3, 13, 15, 15, '_');
+  rect(g, 3, 4, 5, 13, ',');
+  rect(g, 13, 6, 15, 13, ',');
+  rect(g, 3, 3, 15, 5, '_');
+  rect(g, 8, 6, 10, 9, ',');
+  rect(g, 9, 1, 10, 3, '_');
+  g[10][9] = '_';
+  return {
+    id: 'mori_d1', name: '{大木|たいぼく}の どうくつ 1かい', area: 'mori', rows: rows(g), bg: 'forest', dark: true,
+    wild: { pool: 'mori', dungeon: true },
+    objs: [
+      { k: 'crates', x: 3, y: 15, solid: [3, 15, 1, 1], door: { x: 3, y: 15, act: 'chest:mori1' } },
+      { k: 'crates', x: 15, y: 4, solid: [15, 4, 1, 1], door: { x: 15, y: 4, act: 'chest:mori2' } },
+      { k: 'cave', x: 8.5, y: -1.4, solid: [9, 0, 2, 1], door: { x: 9, y: 1, act: 'go:mori_d2:9:14:2' } },
+    ],
+    npcs: [],
+    warps: [{ x: 9, y: 19, to: 'mori_field', tx: 10, ty: 4, dir: 0 }, { x: 8, y: 19, to: 'mori_field', tx: 10, ty: 4, dir: 0 }, { x: 10, y: 19, to: 'mori_field', tx: 11, ty: 4, dir: 0 }],
+  };
+}
+
+function moriDungeon2(): GameMap {
+  const g = grid(19, 17, '#');
+  rect(g, 6, 3, 12, 14, '_');
+  rect(g, 3, 8, 15, 11, '_');
+  rect(g, 3, 9, 5, 11, ',');
+  rect(g, 13, 9, 15, 11, ',');
+  rect(g, 8, 15, 10, 16, '_');
+  return {
+    id: 'mori_d2', name: '{大木|たいぼく}の どうくつ 2かい', area: 'mori', rows: rows(g), bg: 'forest', dark: true,
+    wild: { pool: 'mori', dungeon: true },
+    objs: [
+      { k: 'fountain', x: 12.5, y: 11.4, solid: [13, 12, 2, 2], door: { x: 13, y: 12, act: 'spring' } },
+      { k: 'sign', x: 6, y: 12, solid: [6, 12, 1, 1], text: ['「この おくに ボスの マングースが いる。いずみで なかまを げんきに してから いこう！」'] },
+    ],
+    npcs: [{ id: 'boss', x: 9, y: 4, dir: 0, look: 'boss:mongoose', act: 'boss:mongoose' }],
+    warps: [{ x: 8, y: 16, to: 'mori_d1', tx: 9, ty: 2, dir: 0 }, { x: 9, y: 16, to: 'mori_d1', tx: 9, ty: 2, dir: 0 }, { x: 10, y: 16, to: 'mori_d1', tx: 10, ty: 2, dir: 0 }],
+  };
+}
+
+export const MAPS: Record<string, GameMap> = { town: town(), field0: field0(), mori_town: moriTown(), mori_field: moriField(), mori_d1: moriDungeon1(), mori_d2: moriDungeon2() };
 
 export const SOLID = new Set(['#', '~', 'r', 'x']);
 export const HABITAT = new Set([',', '=']);

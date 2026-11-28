@@ -5,6 +5,7 @@ import { tone, unlockAudio } from '../common/sound';
 import { rb } from '../common/text';
 import { COMMON_CSS } from '../common/ui';
 import { BattleView } from './battleui';
+import { BOSSES, bossLevel, makeBoss } from './bosses';
 import { SPECIES, STARTERS } from './data/species';
 import { TRAITS } from './data/traits';
 import { Field, type WildEnt } from './field';
@@ -186,10 +187,95 @@ function onAct(act: string, npc?: Npc): void {
     } else if (act === 'box') await boxHouse(S);
     else if (act === 'tower') await sayAll(['とびらは かたく しまっている…', '4つの エリアの ボスを たおすと、ひらくらしい。']);
     else if (act === 'master') await masterTalk();
+    else if (act.startsWith('go:')) {
+      const [, map, x, y, d] = act.split(':');
+      onWarp({ x: 0, y: 0, to: map, tx: Number(x), ty: Number(y), dir: Number(d) as 0 });
+      return;
+    } else if (act.startsWith('chest:')) await openChest(act.slice(6));
+    else if (act === 'spring') {
+      healAll(S);
+      tone(523, 0.12, 'triangle', 0.1);
+      tone(784, 0.25, 'triangle', 0.1, 0.13);
+      await say('いずみの みずを のんだ。なかまの HPと わざの {回数|かいすう}が ぜんぶ もどった！');
+    } else if (act.startsWith('boss:')) {
+      await bossFight(act.slice(5));
+      return;
+    }
     void npc;
     persist();
     toField();
   })();
+}
+
+const CHESTS: Record<string, { items?: Partial<Record<'bin' | 'kizu' | 'dokukeshi' | 'wazakusuri' | 'iibin', number>>; points?: number }> = {
+  mori1: { items: { bin: 3, kizu: 1 } },
+  mori2: { items: { wazakusuri: 1 }, points: 150 },
+};
+async function openChest(id: string): Promise<void> {
+  const key = `chest:${id}`;
+  if (S.flags[key]) {
+    await say('はこは からっぽだ。');
+    return;
+  }
+  S.flags[key] = true;
+  const c = CHESTS[id] ?? { points: 50 };
+  const got: string[] = [];
+  const NAMES: Record<string, string> = { bin: 'ビン', kizu: 'キズぐすり', dokukeshi: 'どくけし', wazakusuri: 'わざのくすり', iibin: 'いいビン' };
+  for (const [k, n] of Object.entries(c.items ?? {})) {
+    S.items[k as 'bin'] += n as number;
+    got.push(`${NAMES[k]}×${n}`);
+  }
+  if (c.points) {
+    S.points += c.points;
+    got.push(`${c.points}ポイント`);
+  }
+  tone(988, 0.1, 'square', 0.1);
+  tone(1318, 0.2, 'square', 0.1, 0.1);
+  await say(`はこを あけた！ ${got.join('と')}を てにいれた！`);
+}
+
+async function bossFight(id: string): Promise<void> {
+  const def = BOSSES[id];
+  const rec = S.bosses[id];
+  if (rec?.caught) {
+    await say(`ここには もう ${def.name}は いない。（なかまに なった！）`);
+    toField();
+    return;
+  }
+  await sayAll(def.intro);
+  const go = await choose<boolean>(
+    rec?.beaten ? `もういちど たたかう？（Lv${bossLevel(S, id)}。かったら つかまえられる かも！）` : `${def.name}と たたかう？（Lv${bossLevel(S, id)}・にげられない）`,
+    [{ label: 'たたかう！', value: true }, { label: 'まだ やめておく', value: false, cls: 'back' }],
+  );
+  $('#cmd').innerHTML = '';
+  if (!go) {
+    toField();
+    return;
+  }
+  mode('battle');
+  hideMsg();
+  const foe = makeBoss(S, id);
+  const lv = foe.lv;
+  const bv = new BattleView(S, { foe, wild: false, boss: id, bossName: def.name, canCatch: !!rec?.beaten, bg: MAPS[S.pos.map].bg });
+  const r = await bv.run();
+  if (r === 'lose') {
+    await lose();
+  } else if (r === 'catch') {
+    S.bosses[id] = { beaten: true, lv: rec?.lv ?? lv, caught: true };
+  } else if (r === 'win' && !rec?.beaten) {
+    S.bosses[id] = { beaten: true, lv, caught: false };
+    S.stage[def.area] = 2;
+    tone(784, 0.15, 'square', 0.12);
+    tone(1046, 0.15, 'square', 0.12, 0.15);
+    tone(1318, 0.4, 'square', 0.12, 0.3);
+    await sayAll([
+      `${def.name}を たおした！`,
+      'エリア ぜんたいの {強|つよ}さが 1だんかい あがった！ あたらしい {生|い}き{物|もの}や、こども・おとなの すがたの {生|い}き{物|もの}が でるように なった！',
+      `もういちど ここへ くると、${def.name}を つかまえる チャンスが あるぞ！`,
+    ]);
+  }
+  persist();
+  toField();
 }
 
 async function masterTalk(): Promise<void> {

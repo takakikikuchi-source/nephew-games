@@ -14,6 +14,18 @@ function loadImg(src: string): Promise<HTMLImageElement> {
   });
 }
 
+// 陰影フィルターの ついた SVG は、SVGの中で はんてんすると 黒く つぶれる。絵に したあとで はんてんする。
+function mirror(c: HTMLCanvasElement): HTMLCanvasElement {
+  const o = document.createElement('canvas');
+  o.width = c.width;
+  o.height = c.height;
+  const g = o.getContext('2d')!;
+  g.translate(c.width, 0);
+  g.scale(-1, 1);
+  g.drawImage(c, 0, 0);
+  return o;
+}
+
 async function pixelize(svg: string, N: number, hue = 0): Promise<HTMLCanvasElement> {
   const img = await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
   const c = document.createElement('canvas');
@@ -51,22 +63,15 @@ async function pixelize(svg: string, N: number, hue = 0): Promise<HTMLCanvasElem
   return c;
 }
 
-function svgOf(sp: string, stage: number, flip: boolean): { svg: string; hue: number } {
-  const s = SPECIES[sp];
-  if (s.art.startsWith('boss:')) {
-    let svg = bossSvg(s.art.slice(5) as BossId);
-    if (flip) svg = svg.replace('<g filter', '<g transform="matrix(-1 0 0 1 240 0)"><g filter').replace(/<\/svg>$/, '</g></svg>');
-    return { svg, hue: s.hue ?? 0 };
-  }
-  return { svg: creatureSvg(s.art, stage, flip), hue: s.hue ?? 0 };
-}
-
 export function monSprite(sp: string, stage: number, size: number, flip = false): Promise<HTMLCanvasElement> {
   const key = `${sp}:${stage}:${size}:${flip ? 1 : 0}`;
   let p = cache.get(key);
   if (!p) {
-    const { svg, hue } = svgOf(sp, stage, flip);
-    p = pixelize(svg, size, hue);
+    const s = SPECIES[sp];
+    if (s.art.startsWith('boss:')) {
+      const base = pixelize(bossSvg(s.art.slice(5) as BossId), size, s.hue ?? 0);
+      p = flip ? base.then(mirror) : base;
+    } else p = pixelize(creatureSvg(s.art, stage, flip), size, s.hue ?? 0);
     cache.set(key, p);
   }
   return p;
@@ -76,9 +81,8 @@ export function bossSprite(id: BossId, size: number, flip = false): Promise<HTML
   const key = `boss:${id}:${size}:${flip ? 1 : 0}`;
   let p = cache.get(key);
   if (!p) {
-    let svg = bossSvg(id);
-    if (flip) svg = svg.replace('<g filter', '<g transform="matrix(-1 0 0 1 240 0)"><g filter').replace(/<\/svg>$/, '</g></svg>');
-    p = pixelize(svg, size);
+    const base = pixelize(bossSvg(id), size);
+    p = flip ? base.then(mirror) : base;
     cache.set(key, p);
   }
   return p;

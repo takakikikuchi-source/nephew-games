@@ -4,7 +4,9 @@ import overPng from './assets/overworld.png';
 import { SPECIES, SPECIES_IDS, type Star } from './data/species';
 import { HABITAT, MAPS, SOLID, type GameMap, type MapObj, type Npc, type Warp } from './maps';
 import { makeMon, stageOf, type Mon } from './mon';
-import { monSprite } from './sprites';
+import { bossSprite, monSprite } from './sprites';
+import { areaLevels, starRoll } from './bosses';
+import type { BossId } from '../venom/data';
 import type { Pos, Save } from './state';
 
 export const VIEW_W = 192;
@@ -124,16 +126,23 @@ export class Field {
   // ---------------- 野生 ----------------
   pickWild(c: string): Mon {
     const w = this.map.wild!;
-    const lv = rand(w.lv[0], w.lv[1]);
+    let lv: number;
     let pool: string[];
-    if (w.pool === 'center') pool = SPECIES_IDS.filter((id) => SPECIES[id].star === 1);
-    else {
+    if (w.pool === 'center') {
+      lv = rand(w.lv?.[0] ?? 2, w.lv?.[1] ?? 6);
+      pool = SPECIES_IDS.filter((id) => SPECIES[id].star === 1);
+    } else {
+      const [lo, hi] = areaLevels(this.s, w.pool, !!w.dungeon);
+      lv = rand(lo, hi);
       const area = SPECIES_IDS.filter((id) => SPECIES[id].area === w.pool);
       const water = c === '=';
       const pick = area.filter((id) => (SPECIES[id].type === 'sea') === water);
-      const r = Math.random() * 100;
-      const star: Star = r < 85 ? 1 : r < 99 ? 2 : 3;
-      pool = pick.filter((id) => SPECIES[id].star === star);
+      let star: Star = starRoll(this.s.stage[w.pool], !!w.dungeon);
+      pool = [];
+      while (!pool.length && star >= 1) {
+        pool = pick.filter((id) => SPECIES[id].star === star);
+        star = (star - 1) as Star;
+      }
       if (!pool.length) pool = pick.length ? pick : area;
     }
     if (c === '=' && w.pool === 'center') pool = pool.filter((id) => SPECIES[id].type === 'sea');
@@ -159,6 +168,13 @@ export class Field {
     const key = `${m.sp}:${stageOf(m.lv)}`;
     if (this.sprites.has(key)) return;
     this.sprites.set(key, await monSprite(m.sp, stageOf(m.lv), 24));
+  }
+
+  loading = new Set<string>();
+  async loadBoss(key: string): Promise<void> {
+    if (this.loading.has(key)) return;
+    this.loading.add(key);
+    this.sprites.set(key, await bossSprite(key.slice(5) as BossId, 40, true));
   }
 
   removeWild(w: WildEnt): void {
@@ -353,6 +369,12 @@ export class Field {
       list.push({
         y: n.y + 1,
         f: () => {
+          if (n.look.startsWith('boss:')) {
+            const sp = this.sprites.get(n.look);
+            if (sp) g.drawImage(sp, n.x * T - cx - 12, n.y * T - cy - 24 + (Math.floor(now / 600) % 2));
+            else void this.loadBoss(n.look);
+            return;
+          }
           g.filter = n.look;
           g.drawImage(this.ch, 0, n.dir * 32, 16, 32, n.x * T - cx, n.y * T - cy - 16, 16, 32);
           g.filter = 'none';
@@ -373,6 +395,15 @@ export class Field {
       },
     });
     list.sort((a, b) => a.y - b.y).forEach((d) => d.f());
+    if (m.dark) {
+      const sx = px * T - cx + 8;
+      const sy = py * T - cy;
+      const grd = g.createRadialGradient(sx, sy, 20, sx, sy, 105);
+      grd.addColorStop(0, 'rgba(10,6,20,.12)');
+      grd.addColorStop(1, 'rgba(10,6,20,.82)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
   }
 
   drawWild(w: WildEnt, sx: number, sy: number, now: number): void {
