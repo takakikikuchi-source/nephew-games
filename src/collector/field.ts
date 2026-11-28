@@ -1,0 +1,410 @@
+// マップを あるく 画面：えがく・うごく・野生の生き物・話しかける。
+import charPng from './assets/character.png';
+import overPng from './assets/overworld.png';
+import { SPECIES, SPECIES_IDS, type Star } from './data/species';
+import { HABITAT, MAPS, SOLID, type GameMap, type MapObj, type Npc, type Warp } from './maps';
+import { makeMon, stageOf, type Mon } from './mon';
+import { monSprite } from './sprites';
+import type { Pos, Save } from './state';
+
+export const VIEW_W = 192;
+export const VIEW_H = 224;
+const T = 16;
+const MOVE_MS = 150;
+const DIRS: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+type Crop = [number, number, number, number];
+const C: Record<string, Crop> = {
+  grass: [0, 0, 16, 16], tall: [192, 80, 16, 16], dirt: [16, 480, 16, 16], stone: [368, 16, 16, 16], water: [272, 16, 16, 16],
+  flower: [0, 128, 16, 16], tree: [80, 256, 32, 32], rock: [66, 22, 30, 28],
+  house1: [96, 0, 80, 80], house2: [176, 0, 80, 80], stall: [288, 356, 80, 88], fountain: [352, 144, 48, 48],
+  tower: [0, 336, 48, 112], cave: [168, 500, 48, 44], sign: [544, 32, 17, 18], crates: [480, 0, 32, 32],
+};
+
+export interface WildEnt {
+  mon: Mon;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  mstart: number;
+  next: number;
+  face: number;
+  alert: boolean;
+  home: string;
+  chase: number;
+}
+
+export interface FieldHooks {
+  onWild: (w: WildEnt) => void;
+  onAct: (act: string, npc?: Npc) => void;
+  onTalk: (lines: string[]) => void;
+  onWarp: (w: Warp) => void;
+  onStep: () => void;
+}
+
+function img(src: string): Promise<HTMLImageElement> {
+  return new Promise((r) => {
+    const i = new Image();
+    i.onload = () => r(i);
+    i.src = src;
+  });
+}
+
+const rand = (a: number, b: number) => a + Math.floor(Math.random() * (b - a + 1));
+
+export class Field {
+  cv: HTMLCanvasElement;
+  g: CanvasRenderingContext2D;
+  over!: HTMLImageElement;
+  ch!: HTMLImageElement;
+  map!: GameMap;
+  s: Save;
+  hooks: FieldHooks;
+  held: number | null = null;
+  mv: { active: boolean; fx: number; fy: number; tx: number; ty: number; start: number } = { active: false, fx: 0, fy: 0, tx: 0, ty: 0, start: 0 };
+  wilds: WildEnt[] = [];
+  habitatTiles: [number, number, string][] = [];
+  wildTarget = 0;
+  spawnAt = 0;
+  grace = 0;
+  active = false; // うごける とき true
+  sprites = new Map<string, HTMLCanvasElement>();
+
+  constructor(cv: HTMLCanvasElement, s: Save, hooks: FieldHooks) {
+    this.cv = cv;
+    this.g = cv.getContext('2d')!;
+    this.s = s;
+    this.hooks = hooks;
+  }
+
+  async init(): Promise<void> {
+    [this.over, this.ch] = await Promise.all([img(overPng), img(charPng)]);
+    this.enter(this.s.pos.map);
+    requestAnimationFrame(this.loop);
+  }
+
+  get pos(): Pos {
+    return this.s.pos;
+  }
+
+  enter(mapId: string): void {
+    this.map = MAPS[mapId];
+    this.s.pos.map = mapId;
+    this.wilds = [];
+    this.habitatTiles = [];
+    this.map.rows.forEach((r, y) => [...r].forEach((c, x) => HABITAT.has(c) && this.habitatTiles.push([x, y, c])));
+    this.wildTarget = this.map.wild ? Math.max(3, Math.min(9, Math.round(this.habitatTiles.length / 14))) : 0;
+    for (let i = 0; i < this.wildTarget; i++) this.spawnOne(5);
+    this.spawnAt = performance.now() + 5000;
+  }
+
+  tile(x: number, y: number): string {
+    const r = this.map.rows[y];
+    if (!r || x < 0 || x >= r.length) return '#';
+    return r[x];
+  }
+
+  objAt(x: number, y: number): MapObj | undefined {
+    return this.map.objs.find((o) => {
+      const [sx, sy, w, h] = o.solid;
+      return x >= sx && x < sx + w && y >= sy && y < sy + h;
+    });
+  }
+  doorAt(x: number, y: number): MapObj | undefined {
+    return this.map.objs.find((o) => o.door && o.door.x === x && o.door.y === y);
+  }
+  npcAt(x: number, y: number): Npc | undefined {
+    return this.map.npcs.find((n) => n.x === x && n.y === y);
+  }
+  blocked(x: number, y: number): boolean {
+    return SOLID.has(this.tile(x, y)) || !!this.objAt(x, y) || !!this.npcAt(x, y) || !!this.doorAt(x, y);
+  }
+
+  // ---------------- 野生 ----------------
+  pickWild(c: string): Mon {
+    const w = this.map.wild!;
+    const lv = rand(w.lv[0], w.lv[1]);
+    let pool: string[];
+    if (w.pool === 'center') pool = SPECIES_IDS.filter((id) => SPECIES[id].star === 1);
+    else {
+      const area = SPECIES_IDS.filter((id) => SPECIES[id].area === w.pool);
+      const water = c === '=';
+      const pick = area.filter((id) => (SPECIES[id].type === 'sea') === water);
+      const r = Math.random() * 100;
+      const star: Star = r < 85 ? 1 : r < 99 ? 2 : 3;
+      pool = pick.filter((id) => SPECIES[id].star === star);
+      if (!pool.length) pool = pick.length ? pick : area;
+    }
+    if (c === '=' && w.pool === 'center') pool = pool.filter((id) => SPECIES[id].type === 'sea');
+    const sp = pool[Math.floor(Math.random() * pool.length)];
+    return makeMon(sp, lv);
+  }
+
+  spawnOne(minDist: number): void {
+    if (!this.habitatTiles.length) return;
+    for (let t = 0; t < 40; t++) {
+      const [x, y, c] = this.habitatTiles[Math.floor(Math.random() * this.habitatTiles.length)];
+      if (Math.abs(x - this.pos.x) + Math.abs(y - this.pos.y) < minDist) continue;
+      if (this.wilds.some((w) => w.x === x && w.y === y)) continue;
+      const mon = this.pickWild(c);
+      const star = SPECIES[mon.sp].star;
+      this.wilds.push({ mon, x, y, fx: x, fy: y, mstart: 0, next: performance.now() + rand(400, 1600), face: Math.random() < 0.5 ? 1 : 3, alert: false, home: c, chase: 0.3 + star * 0.12 });
+      void this.loadSprite(mon);
+      return;
+    }
+  }
+
+  async loadSprite(m: Mon): Promise<void> {
+    const key = `${m.sp}:${stageOf(m.lv)}`;
+    if (this.sprites.has(key)) return;
+    this.sprites.set(key, await monSprite(m.sp, stageOf(m.lv), 24));
+  }
+
+  removeWild(w: WildEnt): void {
+    this.wilds = this.wilds.filter((x) => x !== w);
+    this.grace = performance.now() + 1800;
+  }
+
+  playerAt(x: number, y: number): boolean {
+    return (this.pos.x === x && this.pos.y === y) || (this.mv.active && this.mv.tx === x && this.mv.ty === y);
+  }
+
+  wildStep(w: WildEnt, now: number): void {
+    const dist = (x: number, y: number) => Math.abs(x - this.pos.x) + Math.abs(y - this.pos.y);
+    w.alert = dist(w.x, w.y) <= 4 && HABITAT.has(this.tile(this.pos.x, this.pos.y));
+    let dirs = [...DIRS].sort(() => Math.random() - 0.5);
+    if (w.alert && Math.random() < w.chase) dirs = dirs.sort((a, b) => dist(w.x + a[0], w.y + a[1]) - dist(w.x + b[0], w.y + b[1]));
+    else if (Math.random() < 0.35) return;
+    for (const [dx, dy] of dirs) {
+      const nx = w.x + dx;
+      const ny = w.y + dy;
+      if (this.tile(nx, ny) !== w.home) continue;
+      if (this.wilds.some((o) => o !== w && o.x === nx && o.y === ny)) continue;
+      if (dx) w.face = dx < 0 ? 3 : 1;
+      if (this.playerAt(nx, ny)) {
+        if (now > this.grace && this.active) this.touch(w);
+        return;
+      }
+      w.fx = w.x;
+      w.fy = w.y;
+      w.x = nx;
+      w.y = ny;
+      w.mstart = now;
+      return;
+    }
+  }
+
+  touch(w: WildEnt): void {
+    this.active = false;
+    this.held = null;
+    this.hooks.onWild(w);
+  }
+
+  // ---------------- うごく ----------------
+  tryMove(dir: number): void {
+    this.pos.dir = dir as Pos['dir'];
+    const [dx, dy] = DIRS[dir];
+    const nx = this.pos.x + dx;
+    const ny = this.pos.y + dy;
+    const w = this.wilds.find((o) => o.x === nx && o.y === ny);
+    if (w) return this.touch(w);
+    const warp = this.map.warps.find((o) => o.x === nx && o.y === ny);
+    const door = this.doorAt(nx, ny);
+    if (door) {
+      this.held = null;
+      this.active = false;
+      return this.hooks.onAct(door.door!.act);
+    }
+    if (warp && warp.lock) {
+      this.held = null;
+      this.active = false;
+      return this.hooks.onTalk([warp.lock]);
+    }
+    if (this.blocked(nx, ny) && !warp) return;
+    this.mv = { active: true, fx: this.pos.x, fy: this.pos.y, tx: nx, ty: ny, start: performance.now() };
+  }
+
+  arrive(): void {
+    this.pos.x = this.mv.tx;
+    this.pos.y = this.mv.ty;
+    this.hooks.onStep();
+    const warp = this.map.warps.find((o) => o.x === this.pos.x && o.y === this.pos.y && !o.lock);
+    if (warp) {
+      this.held = null;
+      this.active = false;
+      this.hooks.onWarp(warp);
+    }
+  }
+
+  interact(): void {
+    if (!this.active || this.mv.active) return;
+    const [dx, dy] = DIRS[this.pos.dir];
+    const x = this.pos.x + dx;
+    const y = this.pos.y + dy;
+    const npc = this.npcAt(x, y);
+    if (npc) {
+      npc.dir = ((this.pos.dir + 2) % 4) as Npc['dir'];
+      this.active = false;
+      if (npc.act) return this.hooks.onAct(npc.act, npc);
+      return this.hooks.onTalk(npc.talk ?? []);
+    }
+    const door = this.doorAt(x, y);
+    if (door) {
+      this.active = false;
+      return this.hooks.onAct(door.door!.act);
+    }
+    const o = this.objAt(x, y);
+    if (o?.text?.length) {
+      this.active = false;
+      return this.hooks.onTalk(o.text);
+    }
+    // くさむらの 野生
+    const w = this.wilds.find((q) => q.x === x && q.y === y);
+    if (w) this.touch(w);
+  }
+
+  // ---------------- えがく ----------------
+  loop = (now: number): void => {
+    requestAnimationFrame(this.loop);
+    if (!this.map) return;
+    if (this.mv.active && now - this.mv.start >= MOVE_MS) {
+      this.mv.active = false;
+      this.arrive();
+    }
+    if (!this.mv.active && this.held != null && this.active) this.tryMove(this.held);
+    if (this.active) {
+      for (const w of this.wilds) {
+        if (now >= w.next) {
+          this.wildStep(w, now);
+          if (!this.active) break;
+          w.next = now + (w.alert ? rand(450, 850) : rand(800, 1800));
+        }
+      }
+      if (now > this.spawnAt) {
+        if (this.wilds.length < this.wildTarget) this.spawnOne(6);
+        this.spawnAt = now + 6000;
+      }
+    }
+    this.draw(now);
+  };
+
+  crop(k: string, dx: number, dy: number): void {
+    const c = C[k];
+    this.g.drawImage(this.over, c[0], c[1], c[2], c[3], Math.round(dx), Math.round(dy), c[2], c[3]);
+  }
+
+  draw(now: number): void {
+    const g = this.g;
+    g.imageSmoothingEnabled = false;
+    const m = this.map;
+    const W = m.rows[0].length;
+    const H = m.rows.length;
+    let px = this.pos.x;
+    let py = this.pos.y;
+    if (this.mv.active) {
+      const k = Math.min(1, (now - this.mv.start) / MOVE_MS);
+      px = this.mv.fx + (this.mv.tx - this.mv.fx) * k;
+      py = this.mv.fy + (this.mv.ty - this.mv.fy) * k;
+    }
+    const cx = Math.round(Math.max(0, Math.min(W * T - VIEW_W, px * T - VIEW_W / 2 + T / 2)));
+    const cy = Math.round(Math.max(0, Math.min(H * T - VIEW_H, py * T - VIEW_H / 2 + T / 2)));
+    g.fillStyle = '#2f6b3c';
+    g.fillRect(0, 0, VIEW_W, VIEW_H);
+    const x0 = Math.floor(cx / T);
+    const y0 = Math.floor(cy / T);
+    // 地面
+    for (let y = y0; y <= y0 + VIEW_H / T + 1; y++)
+      for (let x = x0; x <= x0 + VIEW_W / T + 1; x++) {
+        const c = this.tile(x, y);
+        const sx = x * T - cx;
+        const sy = y * T - cy;
+        if (y < 0 || y >= H || x < 0 || x >= W) continue;
+        if (c === ',') this.crop('tall', sx, sy);
+        else if (c === '_') this.crop('dirt', sx, sy);
+        else if (c === 's') this.crop('stone', sx, sy);
+        else if (c === '~' || c === '=') {
+          this.crop('water', sx, sy);
+          if (c === '=') {
+            g.fillStyle = 'rgba(190,240,255,.35)';
+            g.fillRect(sx, sy, T, T);
+          }
+        } else {
+          this.crop('grass', sx, sy);
+          if (c === 'f') this.crop('flower', sx, sy);
+        }
+      }
+    // たてもの・き・人・生き物を 下にある じゅんに
+    type D = { y: number; f: () => void };
+    const list: D[] = [];
+    for (let y = y0 - 2; y <= y0 + VIEW_H / T + 2; y++)
+      for (let x = x0 - 1; x <= x0 + VIEW_W / T + 1; x++) {
+        const c = this.tile(x, y);
+        if (y < 0 || y >= H || x < 0 || x >= W) continue;
+        if (c === '#') list.push({ y: y + 1, f: () => this.crop('tree', x * T - cx - 8, y * T - cy - 16) });
+        else if (c === 'r') list.push({ y: y + 1, f: () => this.crop('rock', x * T - cx - 7, y * T - cy - 12) });
+      }
+    for (const o of m.objs) {
+      const c = C[o.k];
+      if (!c) continue;
+      list.push({ y: o.solid[1] + o.solid[3], f: () => this.crop(o.k, o.x * T - cx, o.y * T - cy) });
+    }
+    for (const n of m.npcs)
+      list.push({
+        y: n.y + 1,
+        f: () => {
+          g.filter = n.look;
+          g.drawImage(this.ch, 0, n.dir * 32, 16, 32, n.x * T - cx, n.y * T - cy - 16, 16, 32);
+          g.filter = 'none';
+        },
+      });
+    for (const w of this.wilds) {
+      const k = Math.min(1, (now - w.mstart) / 260);
+      const wx = w.fx + (w.x - w.fx) * k;
+      const wy = w.fy + (w.y - w.fy) * k;
+      list.push({ y: wy + 1, f: () => this.drawWild(w, wx * T - cx, wy * T - cy, now) });
+    }
+    const frame = this.mv.active ? Math.floor(now / 110) % 4 : 0;
+    list.push({
+      y: py + 1.01,
+      f: () => {
+        g.drawImage(this.ch, frame * 16, this.pos.dir * 32, 16, 32, Math.round(px * T - cx), Math.round(py * T - cy - 16), 16, 32);
+        if (this.tile(Math.round(px), Math.round(py)) === ',') this.g.drawImage(this.over, C.tall[0], C.tall[1] + 8, 16, 8, Math.round(px * T - cx), Math.round(py * T - cy + 8), 16, 8);
+      },
+    });
+    list.sort((a, b) => a.y - b.y).forEach((d) => d.f());
+  }
+
+  drawWild(w: WildEnt, sx: number, sy: number, now: number): void {
+    const g = this.g;
+    const sp = this.sprites.get(`${w.mon.sp}:${stageOf(w.mon.lv)}`);
+    const hop = Math.floor(now / 500 + w.x) % 2 ? -1 : 0;
+    if (sp) {
+      if (w.face === 3) {
+        g.save();
+        g.translate(Math.round(sx) + 20, 0);
+        g.scale(-1, 1);
+        g.drawImage(sp, 0, Math.round(sy) - 8 + hop);
+        g.restore();
+      } else g.drawImage(sp, Math.round(sx) - 4, Math.round(sy) - 8 + hop);
+    } else {
+      g.fillStyle = '#3a2f55';
+      g.fillRect(sx + 4, sy + 4, 8, 8);
+    }
+    if (w.home === ',') g.drawImage(this.over, C.tall[0], C.tall[1] + 9, 16, 7, Math.round(sx), Math.round(sy) + 9, 16, 7);
+    if (SPECIES[w.mon.sp].star === 3 && Math.floor(now / 250) % 2) {
+      g.fillStyle = '#fff7b0';
+      g.fillRect(sx + 14, sy - 6, 1, 5);
+      g.fillRect(sx + 12, sy - 4, 5, 1);
+      g.fillRect(sx + 1, sy + 2, 1, 3);
+      g.fillRect(sx, sy + 3, 3, 1);
+    }
+    if (w.alert) {
+      g.fillStyle = '#1c1424';
+      g.fillRect(sx + 5, sy - 16, 6, 11);
+      g.fillStyle = '#ffd23f';
+      g.fillRect(sx + 6, sy - 15, 4, 6);
+      g.fillRect(sx + 6, sy - 8, 4, 2);
+    }
+  }
+}

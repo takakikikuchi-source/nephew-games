@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'play');
-const games = ['venom', 'shinkansen'];
+const games = ['venom', 'shinkansen', 'collector'];
 const watch = process.argv.includes('--watch');
 
 async function writeGame(id, js) {
@@ -37,7 +37,7 @@ async function main() {
       write: false,
       charset: 'utf8',
       logLevel: 'warning',
-      loader: { '.jpg': 'dataurl' },
+      loader: { '.jpg': 'dataurl', '.png': 'dataurl' },
     };
     if (watch) {
       const ctx = await context({

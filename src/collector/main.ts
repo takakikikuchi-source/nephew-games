@@ -1,0 +1,372 @@
+// ベノム・コレクター2：はじまり・画面の きりかえ・そうさ。
+import { PROFILE_CSS, renderProfilePicker, type Profile } from '../common/profiles';
+import { bindFullscreen, fullscreenButton, registerSW } from '../common/pwa';
+import { tone, unlockAudio } from '../common/sound';
+import { rb } from '../common/text';
+import { COMMON_CSS } from '../common/ui';
+import { BattleView } from './battleui';
+import { SPECIES, STARTERS } from './data/species';
+import { TRAITS } from './data/traits';
+import { Field, type WildEnt } from './field';
+import { MAPS, type Npc, type Warp } from './maps';
+import { boxHouse, healHouse, openMenu, openShop } from './menus';
+import { spOf, type Mon } from './mon';
+import { monSpriteURL } from './sprites';
+import { healAll, loadSave, startWith, writeSave, type Save } from './state';
+import { $, advance, cancelChoice, chip, choose, hideMsg, say, sayAll, sleep, stars } from './ui';
+
+const style = document.createElement('style');
+style.textContent = COMMON_CSS + PROFILE_CSS;
+document.head.appendChild(style);
+document.documentElement.classList.add('allow-portrait');
+
+let pid = '';
+let S: Save;
+let field: Field;
+let busy = false; // たたかい・会話ちゅう
+
+function show(id: string): void {
+  document.querySelectorAll('.screen').forEach((e) => e.classList.toggle('on', e.id === id));
+}
+function mode(m: 'field' | 'battle' | 'talk' | 'menu'): void {
+  document.body.dataset.mode = m;
+}
+function persist(): void {
+  if (S?.started) writeSave(pid, S);
+}
+
+// ---------------- はじまり ----------------
+function boot(): void {
+  registerSW();
+  show('s-profile');
+  renderProfilePicker(
+    $('#s-profile'),
+    (p: Profile) => {
+      unlockAudio();
+      pid = p.id;
+      S = loadSave(pid);
+      void start();
+    },
+    () => {
+      unlockAudio();
+      tone(880, 0.05, 'square', 0.06);
+    },
+  );
+  $('#s-profile').insertAdjacentHTML('afterbegin', `<h1 class="logo">ベノム・コレクター<b>2</b></h1>${fullscreenButton()}`);
+  bindFullscreen($('#s-profile'));
+}
+
+async function start(): Promise<void> {
+  show('s-game');
+  if (!S.started) {
+    await intro();
+  }
+  field = new Field($('#field') as HTMLCanvasElement, S, { onWild, onAct, onTalk, onWarp, onStep });
+  await field.init();
+  updateTop();
+  banner();
+  toField();
+}
+
+async function intro(): Promise<void> {
+  mode('talk');
+  $('#field').hidden = true;
+  $('#stage').classList.add('intro');
+  await sayAll([
+    'ようこそ、{毒|どく}の {生|い}き{物|もの}の せかいへ！',
+    'わしは この{町|まち}の {師匠|ししょう}。{毒|どく}の ある {生|い}き{物|もの}を あつめる「ベノム・コレクター」を そだてておる。',
+    'くさむらの {生|い}き{物|もの}と たたかって、よわらせて、ビンで つかまえるのじゃ。',
+    'まずは さいしょの あいぼうを 1ぴき えらびなさい。',
+  ]);
+  const cards = await Promise.all(
+    STARTERS.map(async (id) => {
+      const sp = SPECIES[id];
+      return { id, img: await monSpriteURL(id, 1, 64), sp };
+    }),
+  );
+  const ov = $('#overlay');
+  ov.hidden = false;
+  let pick = '';
+  for (;;) {
+    ov.innerHTML = rb(`<div class="pick"><h2>さいしょの あいぼうを えらぼう</h2><div class="pick-grid">${cards
+      .map((c) => `<button class="pcard ${pick === c.id ? 'on' : ''}" data-id="${c.id}"><img src="${c.img}" alt=""><b>${c.sp.name}</b>${chip(c.sp.type)}</button>`)
+      .join('')}</div>${
+      pick
+        ? `<div class="pinfo">${chip(SPECIES[pick].type)}${stars(1)} ✦ ${TRAITS[SPECIES[pick].trait].name}：${TRAITS[SPECIES[pick].trait].desc}<br>${SPECIES[pick].facts[0] ?? ''}</div>`
+        : '<div class="pinfo">{生|い}き{物|もの}を タップすると せつめいが でるよ</div>'
+    }</div>`);
+    $('#cmd').innerHTML = '';
+    hideMsg();
+    const id = await new Promise<string>((res) => ov.querySelectorAll<HTMLButtonElement>('.pcard').forEach((b) => (b.onclick = () => res(b.dataset.id!))));
+    tone(880, 0.05, 'square', 0.06);
+    pick = id;
+    const ok = await choose<boolean>(`${SPECIES[id].name}に する？`, [
+      { label: `${SPECIES[id].name}に する！`, value: true },
+      { label: 'ほかのも みる', value: false, cls: 'back' },
+    ]);
+    if (ok) break;
+  }
+  ov.hidden = true;
+  ov.innerHTML = '';
+  $('#cmd').innerHTML = '';
+  const m = startWith(S, pick);
+  persist();
+  await sayAll([
+    `${spOf(m).name}が なかまに なった！`,
+    '{師匠|ししょう}「よし。ビンを 5ほん、キズぐすりを 2こ わたしておこう。ポイントは 100 じゃ」',
+    '{師匠|ししょう}「{町|まち}の みなみの {野原|のはら}に、よわい {生|い}き{物|もの}が すんでおる。まずは なかまを ふやすのじゃ！」',
+  ]);
+  $('#field').hidden = false;
+  $('#stage').classList.remove('intro');
+}
+
+// ---------------- フィールド ----------------
+function toField(): void {
+  busy = false;
+  mode('field');
+  hideMsg();
+  shortcuts();
+  updateTop();
+  field.active = true;
+}
+
+function shortcuts(): void {
+  $('#cmd').innerHTML = `<div class="shortcuts"><button data-m="party">なかま</button><button data-m="dex">ずかん</button><button data-m="bag">どうぐ</button><button data-m="types">タイプ</button></div>`;
+  $('#cmd')
+    .querySelectorAll<HTMLButtonElement>('[data-m]')
+    .forEach((b) => (b.onclick = () => void menu(b.dataset.m as 'party')));
+}
+
+async function menu(tab: 'party' | 'dex' | 'bag' | 'types' = 'party'): Promise<void> {
+  if (busy || !field.active) return;
+  busy = true;
+  field.active = false;
+  field.held = null;
+  mode('menu');
+  await openMenu(S, tab);
+  persist();
+  toField();
+}
+
+function updateTop(): void {
+  $('#area').innerHTML = rb(MAPS[S.pos.map].name);
+  $('#pts').textContent = `${S.points}P`;
+}
+
+function banner(): void {
+  const b = $('#banner');
+  b.innerHTML = rb(MAPS[S.pos.map].name);
+  b.hidden = false;
+  b.style.animation = 'none';
+  void b.offsetWidth;
+  b.style.animation = '';
+  clearTimeout((b as unknown as { _t?: number })._t);
+  (b as unknown as { _t?: number })._t = window.setTimeout(() => (b.hidden = true), 2400);
+}
+
+function onTalk(lines: string[]): void {
+  void (async () => {
+    busy = true;
+    mode('talk');
+    $('#cmd').innerHTML = '';
+    await sayAll(lines);
+    toField();
+  })();
+}
+
+function onAct(act: string, npc?: Npc): void {
+  void (async () => {
+    busy = true;
+    mode('talk');
+    $('#cmd').innerHTML = '';
+    if (act === 'shop') await openShop(S);
+    else if (act === 'heal') {
+      await healHouse(S);
+      S.lastHeal = { ...S.pos };
+    } else if (act === 'box') await boxHouse(S);
+    else if (act === 'tower') await sayAll(['とびらは かたく しまっている…', '4つの エリアの ボスを たおすと、ひらくらしい。']);
+    else if (act === 'master') await masterTalk();
+    void npc;
+    persist();
+    toField();
+  })();
+}
+
+async function masterTalk(): Promise<void> {
+  const tips = [
+    '{師匠|ししょう}「{毒|どく}わざで {毒|どく}を ためて、きばくで いっきに ばくはつさせるのじゃ」',
+    '{師匠|ししょう}「HPが すくなく、{毒|どく}が たまった {相手|あいて}ほど、ビンで つかまえやすいぞ」',
+    '{師匠|ししょう}「わざを つかうと わざポイントが たまる。たまると アップグレードが えらべるぞ」',
+    '{師匠|ししょう}「タイプ{相性|あいしょう}は メニューの『タイプ』で みられる。◎の わざは 2ばいじゃ」',
+  ];
+  await say(tips[Math.floor(Math.random() * tips.length)]);
+}
+
+function onWarp(w: Warp): void {
+  void (async () => {
+    busy = true;
+    const fade = $('#fade');
+    fade.classList.add('on');
+    await sleep(220);
+    S.pos = { map: w.to, x: w.tx, y: w.ty, dir: w.dir };
+    if (MAPS[w.to].town && !S.visited.includes(w.to)) S.visited.push(w.to);
+    field.enter(w.to);
+    persist();
+    fade.classList.remove('on');
+    banner();
+    toField();
+  })();
+}
+
+function onStep(): void {
+  S.steps++;
+  if (S.steps % 25 === 0) persist();
+  updateTop();
+}
+
+function onWild(w: WildEnt): void {
+  void (async () => {
+    busy = true;
+    mode('battle');
+    hideMsg();
+    const bv = new BattleView(S, { foe: w.mon, wild: true, bg: MAPS[S.pos.map].bg });
+    const r = await bv.run();
+    field.removeWild(w);
+    if (r === 'lose') await lose();
+    persist();
+    toField();
+  })();
+}
+
+async function lose(): Promise<void> {
+  const fade = $('#fade');
+  fade.classList.add('on');
+  await sleep(400);
+  healAll(S);
+  S.pos = { ...S.lastHeal };
+  field.enter(S.pos.map);
+  fade.classList.remove('on');
+  mode('talk');
+  await say('{町|まち}で めを さました。なかまは げんきに なっている。');
+}
+
+// ---------------- そうさ ----------------
+const KEYDIR: Record<string, number> = { ArrowDown: 0, ArrowRight: 1, ArrowUp: 2, ArrowLeft: 3, s: 0, d: 1, w: 2, a: 3, S: 0, D: 1, W: 2, A: 3 };
+
+function pressA(): void {
+  window.dispatchEvent(new Event('pad-a'));
+  if (advance()) return;
+  if (field?.active) field.interact();
+}
+function pressB(): void {
+  if (cancelChoice()) return;
+  if (advance()) return;
+  if (field?.active) void menu();
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.target as HTMLElement).closest?.('input,textarea')) return;
+  const d = KEYDIR[e.key];
+  if (d != null && field?.active) {
+    e.preventDefault();
+    field.held = d;
+    return;
+  }
+  if (e.key === 'Enter' || e.key === ' ' || e.key === 'z' || e.key === 'Z') {
+    e.preventDefault();
+    if (e.repeat) return;
+    // ボタンが えらばれていたら それを おす
+    const f = document.activeElement as HTMLElement | null;
+    if (f && f.tagName === 'BUTTON' && f.closest('#cmd, #overlay, .modal') && !advance()) {
+      f.click();
+      return;
+    }
+    pressA();
+    return;
+  }
+  if (e.key === 'Escape' || e.key === 'x' || e.key === 'X') {
+    e.preventDefault();
+    pressB();
+    return;
+  }
+  if (/^[1-9]$/.test(e.key)) {
+    const bs = [...document.querySelectorAll<HTMLButtonElement>('#cmd button')].filter((b) => !b.disabled);
+    const b = bs[Number(e.key) - 1];
+    if (b) {
+      e.preventDefault();
+      b.click();
+    }
+  }
+});
+document.addEventListener('keyup', (e) => {
+  const d = KEYDIR[e.key];
+  if (d != null && field && field.held === d) field.held = null;
+});
+window.addEventListener('blur', () => field && (field.held = null));
+
+function bindPad(): void {
+  document.querySelectorAll<HTMLButtonElement>('.dpad button').forEach((b) => {
+    const d = Number(b.dataset.dir);
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      if (field?.active) field.held = d;
+    });
+    const up = () => field && field.held === d && (field.held = null);
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+  });
+  $('#pad-a').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    pressA();
+  });
+  $('#pad-b').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    pressB();
+  });
+  $('#stage').addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    advance();
+  });
+  $('#btn-menu').onclick = () => void menu();
+}
+
+// ゲームパッド
+let padPrev: boolean[] = [];
+function pollPad(): void {
+  requestAnimationFrame(pollPad);
+  const gp = navigator.getGamepads?.().find((g) => g);
+  if (!gp) return;
+  const b = gp.buttons.map((x) => x.pressed);
+  const ax = gp.axes[0] ?? 0;
+  const ay = gp.axes[1] ?? 0;
+  let dir: number | null = null;
+  if (b[12] || ay < -0.5) dir = 2;
+  else if (b[13] || ay > 0.5) dir = 0;
+  else if (b[14] || ax < -0.5) dir = 3;
+  else if (b[15] || ax > 0.5) dir = 1;
+  if (field?.active) field.held = dir;
+  if (b[0] && !padPrev[0]) {
+    const f = document.activeElement as HTMLElement | null;
+    if (f && f.tagName === 'BUTTON' && f.closest('#cmd, #overlay, .modal') && !advance()) f.click();
+    else pressA();
+  }
+  if (b[1] && !padPrev[1]) pressB();
+  // メニューの ボタンを 十字キーで えらぶ
+  if (!field?.active && dir != null && !padPrev[100 + dir]) moveFocus(dir);
+  padPrev = b;
+  for (let i = 0; i < 4; i++) padPrev[100 + i] = dir === i;
+}
+function moveFocus(dir: number): void {
+  const bs = [...document.querySelectorAll<HTMLButtonElement>('.modal button, #overlay button, #cmd button')].filter((x) => !x.disabled && x.offsetParent);
+  if (!bs.length) return;
+  const i = bs.indexOf(document.activeElement as HTMLButtonElement);
+  const next = i < 0 ? 0 : (i + (dir === 0 || dir === 1 ? 1 : -1) + bs.length) % bs.length;
+  bs[next].focus();
+}
+
+bindPad();
+pollPad();
+boot();
+
+export type { Mon };
