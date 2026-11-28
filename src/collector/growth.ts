@@ -4,11 +4,11 @@ import { tone } from '../common/sound';
 import { MOVES } from './data/moves';
 import { chip, choose, modal, say, sleep } from './ui';
 import {
-  STAT_KEYS, STAT_NAMES, UPGRADES, applyUpgrade, expNeed, growthChance, learnMove, levelUp, nextUpCost, spOf, stageOf, upgradeOffers,
-  type LevelResult, type Mon, type UpId,
+  LV_MAX, STAT_KEYS, STAT_NAMES, UPGRADES, UP_MAX_TOTAL, applyUpgrade, expNeed, growthChance, learnMove, levelUp, nextUpCost, readyMoves, spOf, stageOf,
+  upTotal, upgradeOffers, upsOnMove, type LevelResult, type Mon, type MonMove, type UpId,
 } from './mon';
+import type { StatKey } from './data/moves';
 import { monSpriteURL } from './sprites';
-import { LV_MAX } from './mon';
 
 const STAGE_NAMES = ['たまご', 'あかちゃん', 'こども', 'おとな'];
 
@@ -36,7 +36,7 @@ export async function showLevelUp(m: Mon, r: LevelResult, before: Mon['stats']):
   const name = spOf(m).name;
   const el = modal(
     `<div class="lvup"><h3>${name}は レベル${r.lv}に あがった！</h3>
-    <table>${STAT_KEYS.map((k) => `<tr data-k="${k}"><th>${STAT_NAMES[k]}${m.miss[k] >= 5 ? '<span class="bonusmark" title="ボーナスチャンス">★</span>' : ''}</th><td class="v">${before[k]}</td><td class="g"></td></tr>`).join('')}</table>
+    <table>${STAT_KEYS.map((k) => `<tr data-k="${k}"><th>${STAT_NAMES[k]}</th><td class="v">${before[k]}</td><td class="g"></td></tr>`).join('')}</table>
     <p class="all" hidden>すごい！ ぜんぶ アップ！</p><p class="tap">タップで つぎへ</p></div>`,
     'center',
   );
@@ -47,7 +47,7 @@ export async function showLevelUp(m: Mon, r: LevelResult, before: Mon['stats']):
     const row = el.querySelector<HTMLElement>(`tr[data-k="${k}"]`)!;
     row.classList.add('up');
     row.querySelector('.v')!.textContent = String(m.stats[k]);
-    row.querySelector('.g')!.innerHTML = `↑+${g}${r.bonus.includes(k) ? ' <span class="bonus">ボーナス！</span>' : ''}`;
+    row.querySelector('.g')!.textContent = `↑+${g}`;
     tone(520 + STAT_KEYS.indexOf(k) * 70, 0.08, 'triangle', 0.1);
   }
   if (r.all) {
@@ -96,6 +96,12 @@ export async function showEvolve(m: Mon, stage: number): Promise<void> {
   el.remove();
 }
 
+const moveLine = (mv: MonMove) => {
+  const d = MOVES[mv.id];
+  const n = upsOnMove(mv);
+  return { label: `${d.name}${n ? ' ' + '★'.repeat(n) : ''}`, sub: d.desc || `いりょく ${d.power}` };
+};
+
 // あたらしい わざ
 export async function offerMove(m: Mon, id: string): Promise<void> {
   const mv = MOVES[id];
@@ -106,36 +112,47 @@ export async function offerMove(m: Mon, id: string): Promise<void> {
     await say(`${name}は「${mv.name}」を おぼえた！`);
     return;
   }
-  await say(`${name}は「${mv.name}」を おぼえたい！<br><small>${chip(mv.type)} ${rb(mv.desc || `いりょく${mv.power}`)}</small>`);
-  const pick = await choose<number>(
-    `わざは 4つまで。どれを わすれる？`,
-    [
-      ...m.moves.map((x, i) => ({ label: MOVES[x.id].name, sub: MOVES[x.id].desc || `いりょく${MOVES[x.id].power}`, value: i })),
+  await say(`${name}は「${mv.name}」を おぼえたい！<br>${chip(mv.type)} ${rb(mv.desc || `いりょく${mv.power}`)}`);
+  for (;;) {
+    const pick = await choose<number>(`わざは 4つまで。どれを わすれる？`, [
+      ...m.moves.map((x, i) => ({ ...moveLine(x), value: i })),
       { label: `「${mv.name}」を あきらめる`, value: -1, cls: 'back' },
-    ],
-  );
-  if (pick < 0) {
-    await say(`${name}は「${mv.name}」を おぼえなかった。`);
+    ]);
+    if (pick < 0) {
+      await say(`${name}は「${mv.name}」を おぼえなかった。`);
+      return;
+    }
+    const old = m.moves[pick];
+    const n = upsOnMove(old);
+    if (n > 0) {
+      const ok = await choose<boolean>(`「${MOVES[old.id].name}」の アップグレード ${n}{回|かい}ぶんが きえるよ。それでも わすれる？`, [
+        { label: 'わすれる', value: true },
+        { label: 'やっぱり やめる', value: false, cls: 'back' },
+      ]);
+      if (!ok) continue;
+    }
+    learnMove(m, id, pick);
+    tone(880, 0.2, 'square', 0.1);
+    await say(`${name}は「${MOVES[old.id].name}」を わすれて、「${mv.name}」を おぼえた！`);
     return;
   }
-  const old = MOVES[m.moves[pick].id].name;
-  learnMove(m, id, pick);
-  tone(880, 0.2, 'square', 0.1);
-  await say(`${name}は「${old}」を わすれて、「${mv.name}」を おぼえた！`);
 }
 
-// アップグレード：3まいから 1まい えらぶ
-export async function offerUpgrade(m: Mon): Promise<void> {
-  while (nextUpCost(m) != null && m.wp >= (nextUpCost(m) ?? Infinity)) {
-    const offers = upgradeOffers(m);
+// アップグレード：ポイントが たまった わざごとに、3まいから 1まい えらぶ
+export async function offerUpgrades(m: Mon): Promise<void> {
+  for (;;) {
+    const mv = readyMoves(m)[0];
+    if (!mv) return;
+    const offers = upgradeOffers(mv);
     if (!offers.length) return;
     tone(988, 0.12, 'square', 0.1);
     tone(1318, 0.25, 'square', 0.1, 0.1);
     const img = await monSpriteURL(m.sp, stageOf(m.lv), 64);
+    const def = MOVES[mv.id];
     const el = modal(
-      `<div class="upg"><h3><img src="${img}" alt=""> ${spOf(m).name}の アップグレード！</h3><p>わざポイントが たまった！ 1まい えらんでね（${m.upCount + 1}/5かいめ）</p>
+      `<div class="upg"><h3><img src="${img}" alt=""> ${spOf(m).name}の「${def.name}」が つよくなる！</h3><p>わざポイントが たまった！ 1まい えらんでね（この{子|こ}の アップグレード ${upTotal(m) + 1}/${UP_MAX_TOTAL}かいめ）</p>
       <div class="cards">${offers
-        .map((u: UpId) => `<button class="card" data-u="${u}"><b>${UPGRADES[u].name}</b><span>${UPGRADES[u].desc}</span><i>いま ${m.ups[u] ?? 0}/3</i></button>`)
+        .map((u: UpId) => `<button class="card" data-u="${u}"><b>${UPGRADES[u].name}</b><span>${UPGRADES[u].desc}</span><i>いま ${mv.ups?.[u] ?? 0}/3</i></button>`)
         .join('')}</div></div>`,
       'center',
     );
@@ -145,13 +162,25 @@ export async function offerUpgrade(m: Mon): Promise<void> {
         if (i === 0) b.focus();
       });
     });
-    applyUpgrade(m, u);
+    applyUpgrade(m, mv, u);
     el.remove();
     tone(1046, 0.3, 'square', 0.12);
-    await say(`${spOf(m).name}は「${UPGRADES[u].name}」を みにつけた！`);
+    await say(`「${def.name}」は「${UPGRADES[u].name}」で つよくなった！`);
   }
 }
 
-export function growthHint(m: Mon): string {
-  return STAT_KEYS.map((k) => `${STAT_NAMES[k]} ${growthChance(m, k)}%`).join('・');
+export const upgradeReady = (m: Mon) => readyMoves(m).length > 0;
+export { nextUpCost };
+
+// あずけ屋さんが ふんわり おしえる 上がりやすさ
+export function growthWords(m: Mon): string[] {
+  const lines = STAT_KEYS.map((k: StatKey) => {
+    const g = spOf(m).growth[k] + m.eggBonus;
+    const w = g >= 70 ? 'ぐんぐん のびそう！' : g >= 55 ? 'よく のびそうだね' : g >= 40 ? 'ふつうかな' : 'ちょっと のびにくいかも';
+    return `${STAT_NAMES[k]}は ${w}`;
+  });
+  const soon = STAT_KEYS.filter((k) => m.miss[k] >= 5).map((k) => STAT_NAMES[k]);
+  if (soon.length) lines.push(`そろそろ ${soon.join('と')}が のびそうな きが するよ`);
+  return lines;
 }
+export { growthChance };

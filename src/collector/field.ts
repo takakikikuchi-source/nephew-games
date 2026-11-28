@@ -1,7 +1,7 @@
 // マップを あるく 画面：えがく・うごく・野生の生き物・話しかける。
 import charPng from './assets/character.png';
 import overPng from './assets/overworld.png';
-import { SPECIES, SPECIES_IDS, type Star } from './data/species';
+import { CENTER_HABITATS, SPECIES, SPECIES_IDS, spotOf, type Spot, type Star } from './data/species';
 import { HABITAT, MAPS, SOLID, type GameMap, type MapObj, type Npc, type Warp } from './maps';
 import { makeMon, stageOf, type Mon } from './mon';
 import { bossSprite, monSprite } from './sprites';
@@ -124,28 +124,31 @@ export class Field {
   }
 
   // ---------------- 野生 ----------------
-  pickWild(c: string): Mon {
+  // その マスに すむ 生き物だけ 出す（くさむら／うみの あさせ／川や池の みずべ）
+  pickWild(c: string): Mon | null {
     const w = this.map.wild!;
+    const spot: Spot = c === '=' ? 'sea' : c === 'w' ? 'fresh' : 'grass';
     let lv: number;
     let pool: string[];
     if (w.pool === 'center') {
       lv = rand(w.lv?.[0] ?? 2, w.lv?.[1] ?? 6);
-      pool = SPECIES_IDS.filter((id) => SPECIES[id].star === 1);
+      pool = SPECIES_IDS.filter((id) => {
+        const s = SPECIES[id];
+        return s.star === 1 && spotOf(s) === spot && CENTER_HABITATS.includes(s.habitat ?? '');
+      });
     } else {
       const [lo, hi] = areaLevels(this.s, w.pool, !!w.dungeon);
       lv = rand(lo, hi);
-      const area = SPECIES_IDS.filter((id) => SPECIES[id].area === w.pool);
-      const water = c === '=';
-      const pick = area.filter((id) => (SPECIES[id].type === 'sea') === water);
+      const pick = SPECIES_IDS.filter((id) => SPECIES[id].area === w.pool && spotOf(SPECIES[id]) === spot);
       let star: Star = starRoll(this.s.stage[w.pool], !!w.dungeon);
       pool = [];
       while (!pool.length && star >= 1) {
         pool = pick.filter((id) => SPECIES[id].star === star);
         star = (star - 1) as Star;
       }
-      if (!pool.length) pool = pick.length ? pick : area;
+      if (!pool.length) pool = pick;
     }
-    if (c === '=' && w.pool === 'center') pool = pool.filter((id) => SPECIES[id].type === 'sea');
+    if (!pool.length) return null;
     const sp = pool[Math.floor(Math.random() * pool.length)];
     return makeMon(sp, lv);
   }
@@ -157,6 +160,7 @@ export class Field {
       if (Math.abs(x - this.pos.x) + Math.abs(y - this.pos.y) < minDist) continue;
       if (this.wilds.some((w) => w.x === x && w.y === y)) continue;
       const mon = this.pickWild(c);
+      if (!mon) continue;
       const star = SPECIES[mon.sp].star;
       this.wilds.push({ mon, x, y, fx: x, fy: y, mstart: 0, next: performance.now() + rand(400, 1600), face: Math.random() < 0.5 ? 1 : 3, alert: false, home: c, chase: 0.3 + star * 0.12 });
       void this.loadSprite(mon);
@@ -310,7 +314,21 @@ export class Field {
     this.g.drawImage(this.over, c[0], c[1], c[2], c[3], Math.round(dx), Math.round(dy), c[2], c[3]);
   }
 
+  // がめんの たかさに あわせて 見える マスの 数を かえる（よこは 12マスで こてい）
+  vh = VIEW_H;
+  fit(): void {
+    const w = this.cv.clientWidth;
+    const h = this.cv.clientHeight;
+    if (!w || !h) return;
+    const vh = Math.max(144, Math.min(400, Math.round((VIEW_W * h) / w)));
+    if (vh !== this.vh) {
+      this.vh = vh;
+      this.cv.height = vh;
+    }
+  }
+
   draw(now: number): void {
+    this.fit();
     const g = this.g;
     g.imageSmoothingEnabled = false;
     const m = this.map;
@@ -324,13 +342,13 @@ export class Field {
       py = this.mv.fy + (this.mv.ty - this.mv.fy) * k;
     }
     const cx = Math.round(Math.max(0, Math.min(W * T - VIEW_W, px * T - VIEW_W / 2 + T / 2)));
-    const cy = Math.round(Math.max(0, Math.min(H * T - VIEW_H, py * T - VIEW_H / 2 + T / 2)));
+    const cy = Math.round(Math.max(0, Math.min(H * T - this.vh, py * T - this.vh / 2 + T / 2)));
     g.fillStyle = '#2f6b3c';
-    g.fillRect(0, 0, VIEW_W, VIEW_H);
+    g.fillRect(0, 0, VIEW_W, this.vh);
     const x0 = Math.floor(cx / T);
     const y0 = Math.floor(cy / T);
     // 地面
-    for (let y = y0; y <= y0 + VIEW_H / T + 1; y++)
+    for (let y = y0; y <= y0 + this.vh / T + 1; y++)
       for (let x = x0; x <= x0 + VIEW_W / T + 1; x++) {
         const c = this.tile(x, y);
         const sx = x * T - cx;
@@ -339,10 +357,14 @@ export class Field {
         if (c === ',') this.crop('tall', sx, sy);
         else if (c === '_') this.crop('dirt', sx, sy);
         else if (c === 's') this.crop('stone', sx, sy);
-        else if (c === '~' || c === '=') {
+        else if (c === '~' || c === '=' || c === 'w') {
           this.crop('water', sx, sy);
           if (c === '=') {
             g.fillStyle = 'rgba(190,240,255,.35)';
+            g.fillRect(sx, sy, T, T);
+          } else if (c === 'w') {
+            // 川や池の あさせ（すこし みどりがかった みず）
+            g.fillStyle = 'rgba(150,210,150,.4)';
             g.fillRect(sx, sy, T, T);
           }
         } else {
@@ -353,7 +375,7 @@ export class Field {
     // たてもの・き・人・生き物を 下にある じゅんに
     type D = { y: number; f: () => void };
     const list: D[] = [];
-    for (let y = y0 - 2; y <= y0 + VIEW_H / T + 2; y++)
+    for (let y = y0 - 2; y <= y0 + this.vh / T + 2; y++)
       for (let x = x0 - 1; x <= x0 + VIEW_W / T + 1; x++) {
         const c = this.tile(x, y);
         if (y < 0 || y >= H || x < 0 || x >= W) continue;
@@ -402,7 +424,7 @@ export class Field {
       grd.addColorStop(0, 'rgba(10,6,20,.12)');
       grd.addColorStop(1, 'rgba(10,6,20,.82)');
       g.fillStyle = grd;
-      g.fillRect(0, 0, VIEW_W, VIEW_H);
+      g.fillRect(0, 0, VIEW_W, this.vh);
     }
   }
 

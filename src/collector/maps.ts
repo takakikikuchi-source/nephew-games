@@ -74,7 +74,11 @@ function town(): GameMap {
   rect(g, 14, 8, 18, 9, '_');
   rect(g, 2, 7, 3, 7, '_');
   rect(g, 16, 7, 16, 7, '_');
-  for (const [x, y] of [[2, 12], [3, 13], [5, 15], [6, 3], [17, 15], [14, 16]]) g[y][x] = 'f';
+  // おみせへの みち（カウンターの まえに 立って はなしかける）
+  rect(g, 11, 14, 13, 14, '_');
+  rect(g, 11, 15, 18, 15, '_');
+  for (const x of [14, 15, 17, 18]) g[14][x] = 'x';
+  for (const [x, y] of [[2, 12], [3, 13], [5, 15], [6, 3], [14, 16]]) g[y][x] = 'f';
   return {
     id: 'town',
     name: 'まんなかの{町|まち}',
@@ -88,8 +92,7 @@ function town(): GameMap {
       { k: 'house1', x: 0.6, y: 1.9, solid: [1, 2, 5, 4], door: { x: 3, y: 6, act: 'heal' } },
       { k: 'house2', x: 13.6, y: 1.9, solid: [14, 2, 5, 4], door: { x: 16, y: 6, act: 'box' } },
       { k: 'fountain', x: 8.5, y: 9.4, solid: [9, 10, 2, 2] },
-      { k: 'stall', x: 14, y: 10.2, solid: [14, 11, 5, 3] },
-      { k: 'crates', x: 12.4, y: 13, solid: [13, 13, 1, 1] },
+      { k: 'stall', x: 14, y: 9.5, solid: [14, 10, 5, 4] },
       { k: 'sign', x: 11, y: 15, solid: [11, 15, 1, 1], text: ['かんばん「みなみ：まんなかの {野原|のはら}」', '{弱|よわ}い {生|い}き{物|もの}が すんでいる。まずは ここで なかまを ふやそう！'] },
     ],
     npcs: [
@@ -128,7 +131,8 @@ function field0(): GameMap {
   rect(g, 4, 20, 9, 23, ',');
   rect(g, 13, 19, 16, 23, ',');
   rect(g, 17, 18, 20, 24, '~');
-  rect(g, 16, 17, 20, 17, '~');
+  rect(g, 16, 17, 20, 17, 'w');
+  rect(g, 16, 18, 16, 24, 'w');
   for (const [x, y] of [[8, 9], [12, 8], [3, 10], [18, 8], [7, 19], [12, 24]]) g[y][x] = 'f';
   for (const [x, y] of [[1, 10], [1, 11], [20, 10], [11, 12], [8, 10]]) g[y][x] = '#';
   g[16][11] = 'r';
@@ -155,17 +159,19 @@ function moriTown(): GameMap {
   border(g, [[7, 0], [8, 0], [7, 15], [8, 15]]);
   rect(g, 7, 1, 8, 14, '_');
   rect(g, 3, 7, 13, 7, '_');
-  for (const [x, y] of [[2, 12], [12, 11], [5, 13], [10, 3]]) g[y][x] = 'f';
+  rect(g, 9, 13, 14, 13, '_');
+  for (const x of [10, 11, 13, 14]) g[12][x] = 'x';
+  for (const [x, y] of [[2, 12], [5, 13], [10, 3]]) g[y][x] = 'f';
   return {
     id: 'mori_town', name: 'もりの{町|まち}', area: 'mori', rows: rows(g), town: true, bg: 'forest', heal: { x: 3, y: 7 },
     objs: [
       { k: 'house1', x: 0.6, y: 1.9, solid: [1, 2, 5, 4], door: { x: 3, y: 6, act: 'heal' } },
       { k: 'house2', x: 10.6, y: 1.9, solid: [11, 2, 5, 4], door: { x: 13, y: 6, act: 'box' } },
-      { k: 'stall', x: 10, y: 9.2, solid: [10, 10, 5, 3] },
+      { k: 'stall', x: 10, y: 7.5, solid: [10, 8, 5, 4] },
       { k: 'sign', x: 6, y: 12, solid: [6, 12, 1, 1], text: ['かんばん「もりの {町|まち}」', 'きたの もりの おくに「{大木|たいぼく}の どうくつ」が ある。', 'どうくつの いちばん おくには、マングースが いるらしい。'] },
     ],
     npcs: [
-      { id: 'shop', x: 12, y: 13, dir: 0, look: 'hue-rotate(140deg)', act: 'shop' },
+      { id: 'shop', x: 12, y: 12, dir: 0, look: 'hue-rotate(140deg)', act: 'shop' },
       { id: 'old', x: 4, y: 10, dir: 1, look: 'hue-rotate(60deg) brightness(.8)', talk: ['「マングースは ヘビの {毒|どく}に つよいんじゃ。{毒|どく}が たまりにくいぞ」', '「マングースは ほにゅう{類|るい}。クモ・サソリや {鳥|とり}の わざが よく きくはずじゃ」'] },
     ],
     warps: [
@@ -188,7 +194,9 @@ function moriField(): GameMap {
   rect(g, 2, 20, 8, 25, ',');
   rect(g, 14, 22, 19, 25, ',');
   rect(g, 3, 9, 6, 10, '~');
+  rect(g, 3, 9, 6, 9, 'w');
   rect(g, 16, 19, 19, 20, '~');
+  rect(g, 16, 19, 19, 19, 'w');
   for (const [x, y] of [[1, 9], [8, 10], [8, 11], [9, 15], [12, 11], [13, 12], [12, 20], [9, 21], [13, 7], [8, 17], [1, 18], [20, 11]]) g[y][x] = '#';
   for (const [x, y] of [[12, 16], [9, 8], [5, 18]]) g[y][x] = 'f';
   g[14][12] = 'r';
@@ -252,4 +260,4 @@ function moriDungeon2(): GameMap {
 export const MAPS: Record<string, GameMap> = { town: town(), field0: field0(), mori_town: moriTown(), mori_field: moriField(), mori_d1: moriDungeon1(), mori_d2: moriDungeon2() };
 
 export const SOLID = new Set(['#', '~', 'r', 'x']);
-export const HABITAT = new Set([',', '=']);
+export const HABITAT = new Set([',', '=', 'w']);

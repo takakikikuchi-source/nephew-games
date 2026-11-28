@@ -1,33 +1,37 @@
 // つかまえた 生き物 1ぴき ぶんの データと、レベルアップ・わざ・アップグレード。
 import { learnset, nextLearnAfter, type LearnEntry } from './data/learnsets';
-import { MOVES, type StatKey } from './data/moves';
+import { MOVES, type MoveDef, type StatKey } from './data/moves';
 import { SPECIES, type Species } from './data/species';
 
 export const STAT_KEYS: StatKey[] = ['hp', 'atk', 'def', 'spd', 'tox', 'res'];
 export const STAT_NAMES: Record<StatKey, string> = { hp: 'HP', atk: 'こうげき', def: 'ぼうぎょ', spd: 'はやさ', tox: 'どくりょく', res: 'どくたいせい' };
 
-export type UpId = 'atk' | 'psn' | 'det' | 'type' | 'acc' | 'crit' | 'spd' | 'pp' | 'sta' | 'res';
-export const UPGRADES: Record<UpId, { name: string; desc: string }> = {
-  atk: { name: 'こうげきアップ', desc: 'こうげきわざの いりょく +10%' },
-  psn: { name: 'どくアップ', desc: 'どくわざで たまる{毒|どく} +1' },
-  det: { name: 'きばくアップ', desc: 'きばくの いりょく +20%' },
-  type: { name: 'タイプいっち', desc: '{自分|じぶん}と おなじ タイプの わざの いりょく +10%' },
-  acc: { name: 'ねらいうち', desc: 'めいちゅう +5%' },
-  crit: { name: 'きゅうしょ', desc: 'きゅうしょ（ダメージ2ばい）に {当|あ}たる かくりつ +5%' },
-  spd: { name: 'すばやさ', desc: 'はやさ +10%' },
-  pp: { name: 'たくさん つかえる', desc: 'すべての わざの つかえる{回数|かいすう} +20%' },
-  sta: { name: 'へんかアップ', desc: 'へんかわざの {回復|かいふく}・まもり・よわらせる こうか +30%' },
-  res: { name: 'どくに つよい', desc: '{自分|じぶん}が うける{毒|どく}の ダメージ −20%' },
+// わざごとの アップグレード（わざポイントが たまると 3まいから 1まい）
+export type UpId = 'pow' | 'det' | 'psn' | 'acc' | 'crit' | 'pp' | 'save' | 'fast' | 'sta' | 'long';
+export const UPGRADES: Record<UpId, { name: string; desc: string; for: (m: MoveDef) => boolean }> = {
+  pow: { name: 'いりょくアップ', desc: 'いりょく +15%', for: (m) => m.kind === 'atk' || m.kind === 'psn' },
+  det: { name: 'きばくアップ', desc: 'いりょく +20%', for: (m) => m.kind === 'det' },
+  psn: { name: 'どくアップ', desc: 'たまる{毒|どく} +1', for: (m) => m.kind === 'psn' },
+  acc: { name: 'ねらいうち', desc: 'めいちゅう +5%', for: (m) => m.kind !== 'sta' && (m.acc ?? 100) < 100 },
+  crit: { name: 'きゅうしょ', desc: 'きゅうしょ（ダメージ2ばい）に {当|あ}たる かくりつ +8%', for: (m) => m.kind === 'atk' },
+  pp: { name: 'たくさん つかえる', desc: 'つかえる{回数|かいすう} +3', for: (m) => m.pp > 0 },
+  save: { name: 'とっておき', desc: '4{回|かい}に1{回|かい}、つかっても {回数|かいすう}が へらない', for: (m) => m.pp > 0 },
+  fast: { name: 'はやわざ', desc: '4{回|かい}に1{回|かい}、かならず {先|さき}に うごく', for: (m) => (m.kind === 'atk' || m.kind === 'psn') && !m.prio },
+  sta: { name: 'へんかアップ', desc: '{回復|かいふく}・まもり・よわらせる こうか +30%', for: (m) => m.kind === 'sta' },
+  long: { name: 'ながもち', desc: 'つづく ターン +1', for: (m) => !!(m.guard || m.regen || m.rally || m.evadeTurns || m.critUp || m.contact) },
 };
 export const UP_IDS = Object.keys(UPGRADES) as UpId[];
 export const UP_COST = [20, 40, 70, 110, 160];
 export const UP_MAX_EACH = 3;
+export const UP_MAX_TOTAL = 5;
 export const LV_MAX = 50;
 export const EVOLVE_LV = [8, 18];
 
 export interface MonMove {
   id: string;
   pp: number;
+  wp?: number; // この わざの わざポイント
+  ups?: Partial<Record<UpId, number>>;
 }
 
 export interface Mon {
@@ -39,9 +43,6 @@ export interface Mon {
   stats: Record<StatKey, number>;
   hp: number;
   moves: MonMove[];
-  wp: number; // わざポイント
-  ups: Partial<Record<UpId, number>>;
-  upCount: number;
   eggBonus: number; // 上がりやすさ +%
   miss: Record<StatKey, number>; // つづけて 上がらなかった回数
   fromEgg?: boolean;
@@ -52,10 +53,14 @@ export const spOf = (m: Mon): Species => SPECIES[m.sp];
 export const stageOf = (lv: number): number => (lv >= EVOLVE_LV[1] ? 3 : lv >= EVOLVE_LV[0] ? 2 : 1);
 export const expNeed = (lv: number): number => Math.floor(2.2 * lv * lv + 10);
 
+export const upOf = (mv: MonMove | undefined, u: UpId): number => mv?.ups?.[u] ?? 0;
+export const upsOnMove = (mv: MonMove): number => Object.values(mv.ups ?? {}).reduce((a, b) => a + (b ?? 0), 0);
+export const upTotal = (m: Mon): number => m.moves.reduce((a, mv) => a + upsOnMove(mv), 0);
+
 export function maxPP(m: Mon, id: string): number {
   const base = MOVES[id].pp;
   if (base === 0) return 0;
-  return Math.round(base * (1 + 0.2 * (m.ups.pp ?? 0)));
+  return base + 3 * upOf(m.moves.find((x) => x.id === id), 'pp');
 }
 
 export function learnsetOf(m: Mon): LearnEntry[] {
@@ -82,9 +87,6 @@ export function makeMon(sp: string, lv: number, rng: Rng = Math.random, opts: { 
     stats: { ...s.base },
     hp: s.base.hp,
     moves: [],
-    wp: 0,
-    ups: {},
-    upCount: 0,
     eggBonus: opts.eggBonus ?? 0,
     miss: { hp: 0, atk: 0, def: 0, spd: 0, tox: 0, res: 0 },
   };
@@ -163,34 +165,48 @@ export function canLearn(m: Mon, id: string): boolean {
   return !m.moves.some((x) => x.id === id);
 }
 
+// わすれた わざの ポイントと アップグレードは きえる（そのぶん、5回の わくも あく）
 export function learnMove(m: Mon, id: string, replaceIndex?: number): void {
-  const mv = { id, pp: maxPP(m, id) };
+  const mv: MonMove = { id, pp: MOVES[id].pp };
   if (m.moves.length < 4) m.moves.push(mv);
   else if (replaceIndex != null) m.moves[replaceIndex] = mv;
 }
 
-// わざポイント
-export function nextUpCost(m: Mon): number | null {
-  return m.upCount >= UP_COST.length ? null : UP_COST[m.upCount];
+// わざポイント（わざごと）
+export function nextUpCost(m: Mon, mv: MonMove): number | null {
+  if (upTotal(m) >= UP_MAX_TOTAL) return null;
+  const n = upsOnMove(mv);
+  if (n >= UP_COST.length) return null;
+  if (!upgradeOffers(mv, () => 0).length) return null;
+  return UP_COST[n];
 }
-export function addWp(m: Mon, n: number): boolean {
-  if (nextUpCost(m) == null) return false;
-  m.wp += n;
-  return m.wp >= (nextUpCost(m) ?? Infinity);
+export function addWp(m: Mon, id: string, n: number): boolean {
+  const mv = m.moves.find((x) => x.id === id);
+  if (!mv) return false;
+  const cost = nextUpCost(m, mv);
+  if (cost == null) return false;
+  mv.wp = (mv.wp ?? 0) + n;
+  return mv.wp >= cost;
 }
-export function upgradeOffers(m: Mon, rng: Rng = Math.random): UpId[] {
-  const pool = UP_IDS.filter((u) => (m.ups[u] ?? 0) < UP_MAX_EACH);
+export function readyMoves(m: Mon): MonMove[] {
+  return m.moves.filter((mv) => {
+    const c = nextUpCost(m, mv);
+    return c != null && (mv.wp ?? 0) >= c;
+  });
+}
+export function upgradeOffers(mv: MonMove, rng: Rng = Math.random): UpId[] {
+  const def = MOVES[mv.id];
+  const pool = UP_IDS.filter((u) => UPGRADES[u].for(def) && upOf(mv, u) < UP_MAX_EACH);
   const out: UpId[] = [];
   while (out.length < 3 && pool.length) out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
   return out;
 }
-export function applyUpgrade(m: Mon, u: UpId): void {
-  const cost = nextUpCost(m);
+export function applyUpgrade(m: Mon, mv: MonMove, u: UpId): void {
+  const cost = nextUpCost(m, mv);
   if (cost == null) return;
-  m.wp -= cost;
-  m.upCount++;
-  m.ups[u] = (m.ups[u] ?? 0) + 1;
-  if (u === 'pp') for (const mv of m.moves) mv.pp = Math.min(maxPP(m, mv.id), mv.pp + Math.ceil(MOVES[mv.id].pp * 0.2));
+  mv.wp = (mv.wp ?? 0) - cost;
+  mv.ups = { ...(mv.ups ?? {}), [u]: upOf(mv, u) + 1 };
+  if (u === 'pp') mv.pp = Math.min(maxPP(m, mv.id), mv.pp + 3);
 }
 
 export function healMon(m: Mon): void {

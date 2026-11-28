@@ -4,7 +4,7 @@ import { DETONATE_OF, MOVES, type MoveDef, type StageKey } from './data/moves';
 import { SPECIES } from './data/species';
 import { TRAITS, type Trait } from './data/traits';
 import { TYPES, typeMult, type PoisonKind, type TypeId } from './data/types';
-import { addWp, maxPP, spOf, type Mon } from './mon';
+import { addWp, maxPP, spOf, upOf, type Mon, type UpId } from './mon';
 
 export type Side = 'p' | 'e';
 export type Rng = () => number;
@@ -73,10 +73,10 @@ const traitOf = (f: Fighter): Trait | undefined => TRAITS[spOf(f.mon).trait];
 const nameOf = (f: Fighter): string => spOf(f.mon).name;
 const stageMul = (s: number) => (s >= 0 ? 1 + 0.25 * s : 1 / (1 + 0.25 * -s));
 const clampStage = (n: number) => Math.max(-3, Math.min(3, n));
-const up = (f: Fighter, u: keyof Mon['ups']) => f.mon.ups[u] ?? 0;
+const up = (f: Fighter, id: string, u: UpId): number => upOf(f.mon.moves.find((x) => x.id === id), u);
 
 export function effSpeed(f: Fighter): number {
-  let s = f.mon.stats.spd * stageMul(f.stages.spd) * (1 + 0.1 * up(f, 'spd'));
+  let s = f.mon.stats.spd * stageMul(f.stages.spd);
   if (traitOf(f)?.kind === 'spdUp') s *= 1.25;
   return s;
 }
@@ -162,7 +162,7 @@ export class Battle {
       const f = this.f(side);
       const tr = traitOf(f)?.kind;
       if (tr === 'slowStrong') return -5;
-      if (MOVES[id]?.prio || tr === 'alwaysFirst' || (tr === 'firstTurnPrio' && f.turnsOut === 0)) return 1;
+      if (MOVES[id]?.prio || this.rng() < 0.25 * up(f, id, 'fast') || tr === 'alwaysFirst' || (tr === 'firstTurnPrio' && f.turnsOut === 0)) return 1;
       return 0;
     };
     const a = pr('p', pMove);
@@ -243,7 +243,7 @@ export class Battle {
     // わざポイント（プレイヤーだけ）
     if (side === 'p' && !mv.struggle) {
       const eff = mv.kind !== 'sta' ? typeMult(mv.type, o.typeNow) : 1;
-      if (addWp(f.mon, eff >= 2 ? 2 : 1)) ev.push({ t: 'wp', side, ready: true });
+      if (addWp(f.mon, id, eff >= 2 ? 2 : 1)) ev.push({ t: 'wp', side, ready: true });
     }
     if (mv.kind === 'sta') return ev.concat(this.status(side, mv));
     return ev.concat(this.attack(side, mv));
@@ -251,7 +251,7 @@ export class Battle {
 
   private spendPP(f: Fighter, id: string): void {
     const m = f.mon.moves.find((x) => x.id === id);
-    if (m && MOVES[id].pp > 0) m.pp = Math.max(0, m.pp - 1);
+    if (m && MOVES[id].pp > 0 && !(this.rng() < 0.25 * up(f, id, 'save'))) m.pp = Math.max(0, m.pp - 1);
   }
 
   private status(side: Side, mv: MoveDef): BEvent[] {
@@ -259,7 +259,8 @@ export class Battle {
     const f = this.f(side);
     const oSide = this.other(side);
     const o = this.f(oSide);
-    const boost = 1 + 0.3 * up(f, 'sta');
+    const boost = 1 + 0.3 * up(f, mv.id, 'sta');
+    const long = up(f, mv.id, 'long');
     if (mv.foe) {
       if (o.evadeNext && !mv.prio) {
         // かくれている 相手には きかない
@@ -295,7 +296,7 @@ export class Battle {
       ev.push({ t: 'msg', text: `${nameOf(f)}は みを かくした！` });
     }
     if (mv.evadeTurns) {
-      f.evadeTurns = mv.evadeTurns;
+      f.evadeTurns = mv.evadeTurns + long;
       ev.push({ t: 'msg', text: `${nameOf(f)}は こうげきを よけやすく なった！` });
     }
     if (mv.ambushNext) {
@@ -308,19 +309,19 @@ export class Battle {
       ev.push({ t: 'msg', text: `${nameOf(f)}は あなで まちぶせている！` });
     }
     if (mv.guard) {
-      f.guard = { pct: Math.min(0.75, mv.guard.pct * boost), turns: mv.guard.turns };
+      f.guard = { pct: Math.min(0.75, mv.guard.pct * boost), turns: mv.guard.turns + long };
       ev.push({ t: 'msg', text: `${nameOf(f)}の まもりが かたく なった！` });
     }
     if (mv.regen) {
-      f.regen = { pct: mv.regen.pct * boost, turns: mv.regen.turns };
+      f.regen = { pct: mv.regen.pct * boost, turns: mv.regen.turns + long };
       ev.push({ t: 'msg', text: `${nameOf(f)}の からだが {少|すこ}しずつ なおりはじめた！` });
     }
     if (mv.rally) {
-      f.rally = { ...mv.rally };
+      f.rally = { ...mv.rally, turns: mv.rally.turns + long };
       ev.push({ t: 'msg', text: `なかまが あつまってきた！ こうげきが あがった！` });
     }
     if (mv.critUp) {
-      f.critUp = mv.critUp;
+      f.critUp = mv.critUp + long;
       ev.push({ t: 'msg', text: `${nameOf(f)}は きあいを ためた！` });
     }
     if (mv.next) {
@@ -328,7 +329,7 @@ export class Battle {
       ev.push({ t: 'msg', text: mv.next === 'double' ? `${nameOf(f)}は ちからを ためた！` : mv.next === 'psn3' ? `${nameOf(f)}の キバに {毒|どく}が しみこんだ！` : `${nameOf(f)}は ねらいを さだめた！` });
     }
     if (mv.contact) {
-      f.contact = mv.contact;
+      f.contact = mv.contact + long;
     }
     return ev;
   }
@@ -368,7 +369,7 @@ export class Battle {
     }
     if (!sure && mv.acc != null) {
       const eva = o.stages.eva + (o.evadeTurns > 0 ? 2 : 0);
-      const acc = mv.acc * (1 + 0.05 * up(f, 'acc')) * stageMul(f.stages.acc) / stageMul(eva);
+      const acc = (mv.acc + 5 * up(f, mv.id, 'acc')) * stageMul(f.stages.acc) / stageMul(eva);
       if (this.rng() * 100 >= acc) {
         ev.push({ t: 'miss', side }, { t: 'msg', text: `${nameOf(f)}の こうげきは はずれた！` });
         f.rollout = 0;
@@ -430,6 +431,7 @@ export class Battle {
       this.applyDamage(side, Math.round(total * 2), ev);
       ev.push({ t: 'hit', side, dmg: Math.round(total * 2), hp: f.mon.hp, eff: 1, crit: false });
     }
+    if (side === 'p' && o.mon.hp <= 0 && !mv.struggle && addWp(f.mon, mv.id, 1)) ev.push({ t: 'wp', side, ready: true });
     if (ftr?.kind === 'koHeal' && o.mon.hp <= 0) ev.push({ t: 'trait', side, name: ftr.name, text: 'たべて げんきが でた！' }, ...this.heal(side, Math.round(f.mon.stats.hp * 0.2)));
     if (this.p.mon.hp <= 0 || this.e.mon.hp <= 0) this.checkOver(ev);
     return ev;
@@ -443,7 +445,7 @@ export class Battle {
     if (mv.kind === 'det') {
       power = 15 + o.stacks * 18;
       if (spOf(f.mon).poison.includes('kowashi')) power *= 1.3;
-      power *= 1 + 0.2 * up(f, 'det');
+      power *= 1 + 0.2 * up(f, mv.id, 'det');
     }
     if (mv.rollout) power *= 1 + 0.5 * f.rollout;
     const useTox = mv.kind === 'psn' || mv.kind === 'det';
@@ -457,14 +459,13 @@ export class Battle {
     if (ftr?.kind === 'slowStrong') d *= 1.3;
     if (ftr?.kind === 'firstTurnX2' && f.turnsOut === 0) d *= 2;
     if (ftr?.kind === 'psnPower' && mv.kind === 'psn') d *= 1.5;
-    if (mv.kind === 'atk') d *= 1 + 0.1 * up(f, 'atk');
-    if (mv.type === spOf(f.mon).type) d *= 1 + 0.1 * up(f, 'type');
+    if (mv.kind === 'atk' || mv.kind === 'psn') d *= 1 + 0.15 * up(f, mv.id, 'pow');
     if (f.rally) d *= f.rally.mult;
     if (f.next === 'double') d *= 2;
     if (f.next === 'sure15') d *= 1.5;
     if (f.next === 'sure2') d *= 2;
     if (f.ambush === 2) d *= 2;
-    let critP = 0.06 + 0.05 * up(f, 'crit') + (f.critUp > 0 ? 0.25 : 0) + (ftr?.kind === 'crit' ? 0.15 : 0);
+    let critP = 0.06 + 0.08 * up(f, mv.id, 'crit') + (f.critUp > 0 ? 0.25 : 0) + (ftr?.kind === 'crit' ? 0.15 : 0);
     if (mv.kind === 'det') critP = 0;
     const crit = this.rng() < critP;
     if (crit) d *= 2;
@@ -498,7 +499,7 @@ export class Battle {
     let n = mv.stacks ?? 0;
     if (mv.steal) n = Math.min(4, Math.ceil(o.stacks / 2));
     if (traitOf(f)?.kind === 'stacksPlus') n++;
-    n += up(f, 'psn');
+    n += up(f, mv.id, 'psn');
     if (f.absorbBoost) n++;
     if (f.next === 'psn3') n += 3;
     if (o.mon.stats.res > f.mon.stats.tox + 4 && n > 1) n--;
@@ -533,8 +534,7 @@ export class Battle {
     f.turnsOut++;
     if (f.stacks > 0) {
       const resF = 25 / (25 + f.mon.stats.res);
-      const upF = 1 - 0.2 * up(f, 'res');
-      const d = Math.max(1, Math.floor(f.mon.stats.hp * 0.03 * f.stacks * (f.chiPoison ? 1.5 : 1) * resF * upF));
+      const d = Math.max(1, Math.floor(f.mon.stats.hp * 0.03 * f.stacks * (f.chiPoison ? 1.5 : 1) * resF));
       const dd = this.applyDamage(side, d, ev);
       ev.push({ t: 'tick', side, dmg: dd, hp: f.mon.hp }, { t: 'msg', text: `${nameOf(f)}は {毒|どく}で ${dd}の ダメージ！` });
       if (f.mon.hp <= 0) {

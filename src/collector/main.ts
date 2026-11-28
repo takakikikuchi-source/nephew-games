@@ -88,21 +88,25 @@ async function intro(): Promise<void> {
   const ov = $('#overlay');
   ov.hidden = false;
   let pick = '';
-  for (;;) {
-    ov.innerHTML = rb(`<div class="pick"><h2>さいしょの あいぼうを えらぼう</h2><div class="pick-grid">${cards
+  const grid = () =>
+    (ov.innerHTML = rb(`<div class="pick"><h2>さいしょの あいぼうを えらぼう</h2><div class="pick-grid">${cards
       .map((c) => `<button class="pcard ${pick === c.id ? 'on' : ''}" data-id="${c.id}"><img src="${c.img}" alt=""><b>${c.sp.name}</b>${chip(c.sp.type)}</button>`)
-      .join('')}</div>${
-      pick
-        ? `<div class="pinfo">${chip(SPECIES[pick].type)}${stars(1)} ✦ ${TRAITS[SPECIES[pick].trait].name}：${TRAITS[SPECIES[pick].trait].desc}<br>${SPECIES[pick].facts[0] ?? ''}</div>`
-        : '<div class="pinfo">{生|い}き{物|もの}を タップすると せつめいが でるよ</div>'
-    }</div>`);
+      .join('')}</div></div>`));
+  for (;;) {
+    grid();
     $('#cmd').innerHTML = '';
-    hideMsg();
+    const box = $('#msg');
+    box.hidden = false;
+    box.classList.remove('more');
+    box.innerHTML = rb('{生|い}き{物|もの}を タップしてね');
     const id = await new Promise<string>((res) => ov.querySelectorAll<HTMLButtonElement>('.pcard').forEach((b) => (b.onclick = () => res(b.dataset.id!))));
     tone(880, 0.05, 'square', 0.06);
     pick = id;
-    const ok = await choose<boolean>(`${SPECIES[id].name}に する？`, [
-      { label: `${SPECIES[id].name}に する！`, value: true },
+    grid(); // えらんだ 生き物に わくを つける
+    const sp = SPECIES[id];
+    const tr = TRAITS[sp.trait];
+    const ok = await choose<boolean>(`<b>${sp.name}</b> ${chip(sp.type)}${stars(1)}<br>✦ ${tr.name}：${tr.desc}<br>${sp.facts[0] ?? ''}`, [
+      { label: `${sp.name}に する！`, value: true },
       { label: 'ほかのも みる', value: false, cls: 'back' },
     ]);
     if (ok) break;

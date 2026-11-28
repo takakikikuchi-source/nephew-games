@@ -5,9 +5,9 @@ import { Battle, catchChance, type BEvent, type Side } from './battle';
 import { MOVES } from './data/moves';
 import { SPECIES } from './data/species';
 import { TRAITS } from './data/traits';
-import { typeMult } from './data/types';
-import { gainExp, offerUpgrade } from './growth';
-import { expNeed, maxPP, nextUpCost, spOf, stageOf, type Mon } from './mon';
+import { TYPES, typeMult } from './data/types';
+import { gainExp, offerUpgrades, upgradeReady } from './growth';
+import { expNeed, maxPP, spOf, stageOf, upsOnMove, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
 import { ITEMS, addCaught, type ItemId, type Save } from './state';
 import { $, chip, choose, hpColor, say, sleep, stars, type Choice } from './ui';
@@ -103,6 +103,11 @@ export class BattleView {
     this.renderInfo(side);
   }
 
+  // 相手の 特ちょうは、その生き物を 1回でも つかまえたことが あるときだけ わかる
+  traitKnown(side: Side): boolean {
+    return side === 'p' || !!this.s.caught[this.b.f(side).mon.sp];
+  }
+
   renderInfo(side: Side): void {
     const f = this.b.f(side);
     const m = f.mon;
@@ -110,8 +115,9 @@ export class BattleView {
     const tr = TRAITS[s.trait];
     const r = m.hp / m.stats.hp;
     const el = $(side === 'e' ? '#i-e' : '#i-p');
+    const tname = this.traitKnown(side) ? tr?.name ?? '' : '？？？';
     el.innerHTML = rb(`<div class="nm"><b>${s.name}${GENDER(m)}</b><span>Lv${m.lv}</span></div>
-      <div class="tg">${chip(f.typeNow)}${stars(this.setup.boss && side === 'e' ? 3 : s.star)}<button class="trait" data-side="${side}">✦ ${tr?.name ?? ''}</button></div>
+      <div class="tg">${chip(f.typeNow)}${stars(this.setup.boss && side === 'e' ? 3 : s.star)}<button class="trait" data-side="${side}">✦ ${tname}</button></div>
       <div class="bar"><b>HP</b><div class="t"><i style="width:${r * 100}%;background:${hpColor(r)}"></i></div></div>
       ${side === 'p' ? `<div class="hpn">${m.hp} / ${m.stats.hp}</div>` : ''}
       <div class="bar"><b>{毒|どく}</b>${pips(f.stacks)}</div>
@@ -125,7 +131,9 @@ export class BattleView {
     const p = $('#b-pop');
     p.hidden = false;
     p.className = `pop ${side}`;
-    p.innerHTML = rb(`✦ ${tr?.name}<small>${text ?? tr?.desc ?? ''}</small>`);
+    p.innerHTML = this.traitKnown(side)
+      ? rb(`✦ ${tr?.name}<small>${text ?? tr?.desc ?? ''}</small>`)
+      : rb(`✦ ？？？<small>つかまえたことが ないので、まだ わからない</small>`);
     p.style.animation = 'none';
     void p.offsetWidth;
     p.style.animation = '';
@@ -181,11 +189,17 @@ export class BattleView {
         case 'stage':
           this.renderInfo(e.side);
           break;
-        case 'trait':
-          this.popTrait(e.side, e.text);
+        case 'trait': {
+          // 相手の 特ちょうは ポップアップで 出さない。わからないときは 名前も 出さない
+          const nm = spOf(this.b.f(e.side).mon).name;
           tone(990, 0.08, 'square', 0.08);
-          await say(`${spOf(this.b.f(e.side).mon).name}の ${e.name}！ ${e.text}`, { auto: 1100 });
+          if (e.side === 'p') {
+            this.popTrait(e.side, e.text);
+            await say(`${nm}の ${e.name}！ ${e.text}`, { auto: 1100 });
+          } else if (this.traitKnown('e')) await say(`${nm}の ${e.name}！ ${e.text}`, { auto: 1100 });
+          else await say(`${nm}の ふしぎな ちから！ ${e.text}`, { auto: 1100 });
           break;
+        }
         case 'faint': {
           const img = $(e.side === 'e' ? '#b-e img' : '#b-p img');
           img.classList.add('faint');
@@ -282,10 +296,12 @@ export class BattleView {
                 const eff = mv.kind === 'sta' ? 1 : typeMult(mv.type, o.typeNow);
                 const mark = eff >= 2 ? '<span class="eff up">◎</span>' : eff < 1 ? '<span class="eff dn">△</span>' : '';
                 const pp = mv.pp ? `${x.pp}/${maxPP(m, x.id)}` : '';
-                return `<button class="mv" data-i="${i}" ${usable.includes(i) ? '' : 'disabled'}><span class="l">${chip(mv.type)}<b>${rb(mv.name)}</b>${mark}<em>${pp}</em></span><span class="s">${rb(mv.desc || `いりょく ${mv.power}`)}</span></button>`;
+                const n = upsOnMove(x);
+                const color = mv.type === 'none' ? '#8a8296' : TYPES[mv.type].color;
+                return `<button class="mv" data-i="${i}" style="--tc:${color}" ${usable.includes(i) ? '' : 'disabled'}><span class="nmrow"><b>${rb(mv.name)}</b>${mark}</span><span class="meta"><i>${mv.type === 'none' ? 'ふつう' : rb(TYPES[mv.type].name)}</i>${n ? `<span class="ups">${'★'.repeat(n)}</span>` : ''}<em>${pp}</em></span><span class="s">${rb(mv.desc || `いりょく ${mv.power}`)}</span></button>`;
               })
               .join('')
-          : `<button class="mv" data-s="1"><span class="l">${chip('none')}<b>たいあたり</b></span><span class="s">わざが ぜんぶ なくなった！</span></button>`;
+          : `<button class="mv" data-s="1" style="--tc:#8a8296"><span class="nmrow"><b>たいあたり</b></span><span class="s">わざが ぜんぶ なくなった！</span></button>`;
         panel.innerHTML = `<div class="moves">${btns}</div><div class="subcmd"><button data-c="item">どうぐ<small>ビン ${this.s.items.bin}</small></button><button data-c="party">なかま<small>${this.s.party.filter((x) => x.hp > 0).length}ぴき</small></button><button data-c="run" ${this.setup.boss ? 'disabled' : ''}>にげる</button></div>`;
         panel.querySelectorAll<HTMLButtonElement>('.mv').forEach((b) => {
           b.onclick = () => res({ t: 'move', id: b.dataset.s ? 'taiatari' : m.moves[Number(b.dataset.i)].id });
@@ -300,7 +316,7 @@ export class BattleView {
           .filter((id) => this.s.items[id] > 0 || id === 'bin')
           .map((id) => ({
             label: `${ITEMS[id].name} ×${this.s.items[id]}`,
-            sub: id === 'bin' || id === 'iibin' ? (canCatch ? `つかまえやすさ ${catchChance(this.b.e, id === 'iibin', !!this.setup.boss)}%` : 'この あいては つかまえられない') : ITEMS[id].desc,
+            sub: id === 'bin' || id === 'iibin' ? (canCatch ? ITEMS[id].desc : 'この あいては つかまえられない') : ITEMS[id].desc,
             value: id,
             disabled: this.s.items[id] <= 0 || ((id === 'bin' || id === 'iibin') && !canCatch),
           }));
@@ -407,7 +423,6 @@ export class BattleView {
     await say(`${pts} ポイント もらった！`, { auto: 900 });
     const me = this.me();
     if (me.hp > 0) {
-      me.wp += 1; // たおした・つかまえた
       await say(`${spOf(me).name}は けいけんちを ${base} もらった！`, { auto: 900 });
       await gainExp(me, base);
       this.renderInfo('p');
@@ -416,7 +431,7 @@ export class BattleView {
       if (m === me || m.hp <= 0) continue;
       await gainExp(m, Math.floor(base / 2));
     }
-    for (const m of this.s.party) if (nextUpCost(m) != null && m.wp >= (nextUpCost(m) ?? Infinity)) await offerUpgrade(m);
+    for (const m of this.s.party) if (upgradeReady(m)) await offerUpgrades(m);
     if (caught) return;
   }
 }

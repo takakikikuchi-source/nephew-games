@@ -78,15 +78,19 @@ export function choose<T>(prompt: string | null, list: Choice<T>[], panel = $('#
   panel.innerHTML = `<div class="choices" style="--cols:${cols}">${list
     .map((c, i) => `<button class="cbtn ${c.cls ?? ''}" data-i="${i}" ${c.disabled ? 'disabled' : ''}><span class="l">${rb(c.label)}</span>${c.sub ? `<span class="s">${rb(c.sub)}</span>` : ''}</button>`)
     .join('')}</div>`;
-  return new Promise((res) => {
+  // えらんでいる あいだは 十字キーを かくして、ボタンを 大きく 見せる
+  document.body.classList.add('choosing');
+  return new Promise<T>((res) => {
+    const done = (v: T) => {
+      chooseCancel = null;
+      document.body.classList.remove('choosing');
+      res(v);
+    };
     panel.querySelectorAll<HTMLButtonElement>('button[data-i]').forEach((b) => {
-      b.onclick = () => {
-        chooseCancel = null;
-        res(list[Number(b.dataset.i)].value);
-      };
+      b.onclick = () => done(list[Number(b.dataset.i)].value);
     });
     const back = list.find((c) => c.cls?.includes('back'));
-    chooseCancel = back ? () => res(back.value) : null;
+    chooseCancel = back ? () => done(back.value) : null;
   });
 }
 export function cancelChoice(): boolean {

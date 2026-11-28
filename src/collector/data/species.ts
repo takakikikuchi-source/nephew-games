@@ -24,7 +24,52 @@ export interface Species {
   growth: Record<StatKey, number>;
   base: Record<StatKey, number>;
   isNew?: boolean;
+  habitat?: string; // field / town / forest / river / sea / desert / rainforest / jungle / okinawa
+  where?: string; // ほんとうに すんでいる ところ
 }
+
+// どこに 出るか：うみの生き物は うみの あさせ、川や 池の生き物は みずべ、ほかは くさむら
+export type Spot = 'grass' | 'sea' | 'fresh';
+export function spotOf(s: Species): Spot {
+  if (s.habitat === 'sea') return 'sea';
+  if (s.habitat === 'river') return 'fresh';
+  return 'grass';
+}
+// まんなかの 野原に 出る（{日本|にほん}の 野原や 森に いるような 生き物だけ）
+export const CENTER_HABITATS = ['field', 'town', 'forest', 'river'];
+
+const NEW_INFO: Record<string, [string, string]> = {
+  uzura: ['field', 'ヨーロッパから アフリカの {草原|そうげん}や {畑|はたけ}'],
+  tsumebagan: ['field', 'アフリカの {川|かわ}や {沼|ぬま}の ちかくの {草原|そうげん}'],
+  chimedori: ['rainforest', 'ニューギニアの {山|やま}の {森|もり}'],
+  pitohui: ['rainforest', 'ニューギニアの {森|もり}'],
+  burarina: ['forest', '{北|きた}アメリカの {森|もり}や くさむら'],
+  mizutogari: ['river', 'ヨーロッパから アジアの {川|かわ}や {池|いけ}'],
+  solenodon: ['rainforest', 'キューバの {森|もり}'],
+  zarahada: ['river', '{北|きた}アメリカ {西部|せいぶ}の {森|もり}の {池|いけ}や {川|かわ}'],
+  madara: ['forest', 'ヨーロッパの しめった {森|もり}'],
+  oohiki: ['field', '{中南米|ちゅうなんべい}（オーストラリアにも ひろがった）'],
+  ichigo: ['rainforest', '{中米|ちゅうべい}の あつい {森|もり}'],
+  chadoku: ['town', '{日本|にほん}の にわや こうえんの ツバキ'],
+  hanekakushi: ['field', '{日本|にほん}の {田|た}んぼや くさむら'],
+  hanmyou: ['field', '{日本|にほん}の {畑|はたけ}や くさむら'],
+  hiari: ['field', '{南米|なんべい}から せかいじゅうに ひろがった'],
+  bekko: ['desert', 'アメリカの かわいた {土地|とち}'],
+  maricopa: ['desert', 'アメリカの さばく'],
+  kurogoke: ['desert', '{北|きた}アメリカの かわいた {土地|とち}や いえの まわり'],
+  dokuito: ['desert', 'アメリカの いえの すきまや {物置|ものおき}'],
+  dokushibo: ['rainforest', '{南米|なんべい}の あつい {森|もり}'],
+  oomukade: ['rainforest', '{南米|なんべい}の あつい {森|もり}や どうくつ'],
+  chironex: ['sea', 'オーストラリアの まわりの {海|うみ}'],
+  oniokoze: ['sea', '{日本|にほん}の {海|うみ}の すなや いわの そこ'],
+  gonzui: ['sea', '{日本|にほん}の {海|うみ}の いわば'],
+  gangaze: ['sea', 'あたたかい {海|うみ}の いわば'],
+  aomino: ['sea', 'せかいの あたたかい {海|うみ}の {水面|すいめん}'],
+  dokuhaki: ['desert', 'アフリカの かわいた {草原|そうげん}'],
+  sango: ['desert', 'アメリカ {南部|なんぶ}の かわいた {土地|とち}や {森|もり}'],
+  gabon: ['rainforest', 'アフリカの あつい {森|もり}'],
+  amagasa: ['jungle', '{東南|とうなん}アジアや {中国|ちゅうごく}の {森|もり}や {田|た}んぼ'],
+};
 
 type Raw = [id: string, name: string, type: TypeId, star: Star, area: AreaId, poison: PoisonKind[], trait: string, pattern: Pattern, art?: string, hue?: number, fact?: string];
 
@@ -158,6 +203,8 @@ function make(r: Raw, isNew: boolean): Species {
     growth: growthOf(id, star, pattern),
     base: baseOf(star, pattern, trait),
     isNew,
+    habitat: v ? v.habitat : NEW_INFO[id]?.[0],
+    where: v ? v.where : NEW_INFO[id]?.[1],
   };
 }
 
