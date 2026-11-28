@@ -7,6 +7,7 @@ import { TRAITS } from './data/traits';
 import { POISON_DESC, POISON_NAMES, TYPES, TYPE_IDS, WHY, typeMult } from './data/types';
 import { PATTERN_NAMES } from './data/learnsets';
 import { growthWords } from './growth';
+import { eggLine, eggRoom } from './eggs';
 import { STAT_KEYS, STAT_NAMES, UP_MAX_TOTAL, expNeed, maxPP, nextUpCost, spOf, stageOf, upTotal, upsOnMove, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
 import { ITEMS, ITEM_IDS, PARTY_MAX, bossesBeaten, healAll, type ItemId, type Save } from './state';
@@ -45,7 +46,7 @@ export async function openMenu(s: Save, tab: 'party' | 'dex' | 'bag' | 'types' =
       else if (dexPage) body = await dexHTML(s, dexPage);
       else if (cur === 'party') {
         const rows = await Promise.all(s.party.map(async (m, i) => `<button class="mrow" data-i="${i}">${await monRow(m)}</button>`));
-        body = `<h3>つれている なかま<small>${s.party.length}/${PARTY_MAX}ぴき</small></h3><div class="roster">${rows.join('')}</div>`;
+        body = `<h3>つれている なかま<small>${s.party.length + s.eggs.length}/${PARTY_MAX}</small></h3><div class="roster">${rows.join('')}</div>${s.eggs.map((e) => `<div class="egg">🥚 ${eggLine(e)}</div>`).join('')}`;
       } else if (cur === 'dex') {
         const seen = Object.keys(s.seen).filter((id) => SPECIES_IDS.includes(id)).length;
         const caught = Object.keys(s.caught).filter((id) => SPECIES_IDS.includes(id)).length;
@@ -191,10 +192,11 @@ export async function healHouse(s: Save): Promise<void> {
 // ---------------- あずけ屋さん（どの町でも おなじ） ----------------
 export async function boxHouse(s: Save): Promise<void> {
   for (;;) {
-    const v = await choose<'put' | 'take' | 'ask' | 'back'>(`あずけ{屋|や}さん「{生|い}き{物|もの}を あずかるよ。いま ${s.box.length}ぴき あずかっているよ」`, [
+    const v = await choose<'put' | 'take' | 'ask' | 'egg' | 'back'>(`あずけ{屋|や}さん「{生|い}き{物|もの}を あずかるよ。いま ${s.box.length}ぴき あずかっているよ」`, [
       { label: 'あずける', sub: `つれている ${s.party.length}ぴき`, value: 'put', disabled: s.party.length <= 1 },
       { label: 'ひきとる', sub: `あずけている ${s.box.length}ぴき`, value: 'take', disabled: !s.box.length || s.party.length + s.eggs.length >= PARTY_MAX },
       { label: 'この{子|こ}は どう？', sub: 'そだちかたを おしえてもらう', value: 'ask' },
+      { label: 'たまごの へや', sub: s.daycare.ready ? 'たまごが うまれているよ！' : '♂と♀を あずけると たまごが うまれる', value: 'egg' },
       { label: 'やめる', value: 'back', cls: 'back' },
     ]);
     if (v === 'back') break;
@@ -205,6 +207,8 @@ export async function boxHouse(s: Save): Promise<void> {
         s.box.push(m);
         await say(`${spOf(m).name}を あずけた。`);
       }
+    } else if (v === 'egg') {
+      await eggRoom(s);
     } else if (v === 'take') {
       const i = await choose<number>('だれを つれていく？', [...s.box.map((m, i) => ({ label: `${spOf(m).name}${m.gender === 'm' ? '♂' : m.gender === 'f' ? '♀' : ''} Lv${m.lv}`, sub: `${TYPES[spOf(m).type].name}`, value: i })), { label: 'やめる', value: -1, cls: 'back' }]);
       if (i >= 0) {

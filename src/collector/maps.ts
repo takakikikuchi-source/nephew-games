@@ -1,3 +1,4 @@
+import { AREA_MAPS, TOWER_MAPS } from './areas';
 // マップ。1マス16ドット。文字で地面を書き、建物・人・出口は べつに ならべる。
 // '.' くさ  ',' くさむら（生き物がいる）  '_' みち  's' いしだたみ  '~' みず（とおれない）
 // '=' あさせ（うみの生き物がいる）  '#' き（とおれない）  'f' はな  'r' いわ（とおれない）  'x' かべ（見えない・とおれない）
@@ -38,8 +39,9 @@ export interface GameMap {
   objs: MapObj[];
   npcs: Npc[];
   warps: Warp[];
-  wild?: { lv?: [number, number]; pool: 'center' | AreaId; dungeon?: boolean };
+  wild?: { lv?: [number, number]; pool: 'center' | 'tower' | AreaId; dungeon?: boolean };
   dark?: boolean;
+  theme?: 'desert' | 'beach' | 'jungle';
   heal?: { x: number; y: number }; // たおれたときに もどる ばしょ
   bg: string; // たたかいの はいけい
   town?: boolean;
@@ -108,10 +110,10 @@ function town(): GameMap {
       { x: 10, y: 17, to: 'field0', tx: 10, ty: 1, dir: 0 },
       { x: 12, y: 0, to: 'mori_town', tx: 7, ty: 14, dir: 2 },
       { x: 13, y: 0, to: 'mori_town', tx: 8, ty: 14, dir: 2 },
-      { x: 0, y: 8, to: 'town', tx: 1, ty: 8, dir: 1, lock: '{西|にし}の ジャングルへの みちは、まだ つくっているよ。' },
-      { x: 0, y: 9, to: 'town', tx: 1, ty: 9, dir: 1, lock: '{西|にし}の ジャングルへの みちは、まだ つくっているよ。' },
-      { x: 19, y: 8, to: 'town', tx: 18, ty: 8, dir: 3, lock: '{東|ひがし}の さばくへの みちは、まだ つくっているよ。' },
-      { x: 19, y: 9, to: 'town', tx: 18, ty: 9, dir: 3, lock: '{東|ひがし}の さばくへの みちは、まだ つくっているよ。' },
+      { x: 0, y: 8, to: 'jungle_town', tx: 7, ty: 14, dir: 2 },
+      { x: 0, y: 9, to: 'jungle_town', tx: 8, ty: 14, dir: 2 },
+      { x: 19, y: 8, to: 'sabaku_town', tx: 7, ty: 14, dir: 2 },
+      { x: 19, y: 9, to: 'sabaku_town', tx: 8, ty: 14, dir: 2 },
     ],
   };
 }
@@ -121,7 +123,8 @@ function field0(): GameMap {
   const W = 22;
   const H = 26;
   const g = grid(W, H);
-  border(g, [[9, 0], [10, 0]]);
+  border(g, [[9, 0], [10, 0], [9, 25], [10, 25]]);
+  rect(g, 9, 21, 10, 24, '_');
   rect(g, 9, 1, 10, 5, '_');
   rect(g, 10, 5, 10, 20, '_');
   rect(g, 2, 3, 6, 8, ',');
@@ -149,6 +152,8 @@ function field0(): GameMap {
     warps: [
       { x: 9, y: 0, to: 'town', tx: 9, ty: 16, dir: 2 },
       { x: 10, y: 0, to: 'town', tx: 10, ty: 16, dir: 2 },
+      { x: 9, y: 25, to: 'umi_town', tx: 7, ty: 14, dir: 2 },
+      { x: 10, y: 25, to: 'umi_town', tx: 8, ty: 14, dir: 2 },
     ],
   };
 }
@@ -258,6 +263,7 @@ function moriDungeon2(): GameMap {
 }
 
 export const MAPS: Record<string, GameMap> = { town: town(), field0: field0(), mori_town: moriTown(), mori_field: moriField(), mori_d1: moriDungeon1(), mori_d2: moriDungeon2() };
+for (const m of [...AREA_MAPS, ...TOWER_MAPS]) MAPS[m.id] = m;
 
-export const SOLID = new Set(['#', '~', 'r', 'x']);
-export const HABITAT = new Set([',', '=', 'w']);
+export const SOLID = new Set(['#', '~', 'r', 'x', 'k']);
+export const HABITAT = new Set([',', '=', 'w', ':']);

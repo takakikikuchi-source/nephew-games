@@ -18,7 +18,7 @@ const DIRS: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 type Crop = [number, number, number, number];
 const C: Record<string, Crop> = {
   grass: [0, 0, 16, 16], tall: [192, 80, 16, 16], dirt: [16, 480, 16, 16], stone: [368, 16, 16, 16], water: [272, 16, 16, 16],
-  flower: [0, 128, 16, 16], tree: [80, 256, 32, 32], rock: [66, 22, 30, 28],
+  flower: [0, 128, 16, 16], tree: [80, 256, 32, 32], rock: [66, 22, 30, 24],
   house1: [96, 0, 80, 80], house2: [176, 0, 80, 80], stall: [288, 356, 80, 88], fountain: [352, 144, 48, 48],
   tower: [0, 336, 48, 112], cave: [168, 500, 48, 44], sign: [544, 32, 17, 18], crates: [480, 0, 32, 32],
 };
@@ -130,7 +130,12 @@ export class Field {
     const spot: Spot = c === '=' ? 'sea' : c === 'w' ? 'fresh' : 'grass';
     let lv: number;
     let pool: string[];
-    if (w.pool === 'center') {
+    if (w.pool === 'tower') {
+      // タワー：どの エリアの 生き物も いる。★★と ★★★ だけ
+      lv = rand(28, 32);
+      const star = Math.random() < 0.7 ? 2 : 3;
+      pool = SPECIES_IDS.filter((id) => SPECIES[id].star === star && spotOf(SPECIES[id]) === spot);
+    } else if (w.pool === 'center') {
       lv = rand(w.lv?.[0] ?? 2, w.lv?.[1] ?? 6);
       pool = SPECIES_IDS.filter((id) => {
         const s = SPECIES[id];
@@ -309,6 +314,56 @@ export class Field {
     this.draw(now);
   };
 
+  // テーマ（さばく・うみ・ジャングル）ようの タイルを いちどだけ つくる
+  tiles = new Map<string, HTMLCanvasElement>();
+  makeTile(name: string): HTMLCanvasElement {
+    const big = name === 'jtree';
+    const c = document.createElement('canvas');
+    c.width = big ? 32 : 16;
+    c.height = big ? 32 : 16;
+    const g = c.getContext('2d')!;
+    g.imageSmoothingEnabled = false;
+    const from = (k: string, filter: string) => {
+      const r = C[k];
+      g.filter = filter;
+      g.drawImage(this.over, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+      g.filter = 'none';
+    };
+    const sand = () => {
+      g.fillStyle = '#ead9a0';
+      g.fillRect(0, 0, 16, 16);
+      for (const [x, y, col] of [[2, 3, '#d9c283'], [9, 1, '#f4e7bd'], [12, 7, '#d9c283'], [5, 10, '#f4e7bd'], [1, 13, '#d9c283'], [11, 13, '#d9c283'], [7, 6, '#e0cb8f']] as [number, number, string][]) {
+        g.fillStyle = col;
+        g.fillRect(x, y, 2, 1);
+      }
+    };
+    if (name === 'sand') sand();
+    else if (name === 'dry') {
+      sand();
+      for (let i = 0; i < 5; i++) {
+        const x = 1 + i * 3;
+        g.fillStyle = '#9c8436';
+        g.fillRect(x, 6 + (i % 2), 1, 9);
+        g.fillStyle = '#c8ad58';
+        g.fillRect(x + 1, 4 + (i % 3), 1, 8);
+      }
+    } else if (name === 'jgrass') from('grass', 'brightness(.8) saturate(1.25)');
+    else if (name === 'jtall') from('tall', 'brightness(.74) saturate(1.35) hue-rotate(-10deg)');
+    else if (name === 'jtree') from('tree', 'brightness(.7) saturate(1.3) hue-rotate(-8deg)');
+    else if (name === 'brick') g.drawImage(this.over, 368, 64, 16, 16, 0, 0, 16, 16);
+    else from(name, 'none');
+    return c;
+  }
+  tileImg(name: string, dx: number, dy: number): void {
+    if (name === 'grass' || name === 'tall') return this.crop(name, dx, dy);
+    let t = this.tiles.get(name);
+    if (!t) {
+      t = this.makeTile(name);
+      this.tiles.set(name, t);
+    }
+    this.g.drawImage(t, Math.round(dx), Math.round(dy));
+  }
+
   crop(k: string, dx: number, dy: number): void {
     const c = C[k];
     this.g.drawImage(this.over, c[0], c[1], c[2], c[3], Math.round(dx), Math.round(dy), c[2], c[3]);
@@ -354,7 +409,11 @@ export class Field {
         const sx = x * T - cx;
         const sy = y * T - cy;
         if (y < 0 || y >= H || x < 0 || x >= W) continue;
-        if (c === ',') this.crop('tall', sx, sy);
+        const th = m.theme;
+        if (c === ',') this.tileImg(th === 'jungle' ? 'jtall' : 'tall', sx, sy);
+        else if (c === ':') this.tileImg('dry', sx, sy);
+        else if (c === 'd') this.tileImg('sand', sx, sy);
+        else if (c === 'k') this.tileImg('brick', sx, sy);
         else if (c === '_') this.crop('dirt', sx, sy);
         else if (c === 's') this.crop('stone', sx, sy);
         else if (c === '~' || c === '=' || c === 'w') {
@@ -368,7 +427,7 @@ export class Field {
             g.fillRect(sx, sy, T, T);
           }
         } else {
-          this.crop('grass', sx, sy);
+          this.tileImg(th === 'desert' || th === 'beach' ? 'sand' : th === 'jungle' ? 'jgrass' : 'grass', sx, sy);
           if (c === 'f') this.crop('flower', sx, sy);
         }
       }
@@ -379,7 +438,11 @@ export class Field {
       for (let x = x0 - 1; x <= x0 + VIEW_W / T + 1; x++) {
         const c = this.tile(x, y);
         if (y < 0 || y >= H || x < 0 || x >= W) continue;
-        if (c === '#') list.push({ y: y + 1, f: () => this.crop('tree', x * T - cx - 8, y * T - cy - 16) });
+        if (c === '#') {
+          if (m.theme === 'desert') list.push({ y: y + 1, f: () => this.crop('rock', x * T - cx - 7, y * T - cy - 12) });
+          else if (m.theme === 'jungle') list.push({ y: y + 1, f: () => this.tileImg('jtree', x * T - cx - 8, y * T - cy - 16) });
+          else list.push({ y: y + 1, f: () => this.crop('tree', x * T - cx - 8, y * T - cy - 16) });
+        }
         else if (c === 'r') list.push({ y: y + 1, f: () => this.crop('rock', x * T - cx - 7, y * T - cy - 12) });
       }
     for (const o of m.objs) {

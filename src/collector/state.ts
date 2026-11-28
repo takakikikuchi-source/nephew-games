@@ -38,7 +38,7 @@ export interface Save {
   party: Mon[];
   box: Mon[];
   eggs: Egg[]; // つれて あるいている たまご（6ぴきの わくを つかう）
-  daycare: { a: string | null; b: string | null; battles: number; ready: Egg | null };
+  daycare: { a: Mon | null; b: Mon | null; battles: number; ready: Egg | null; told?: boolean };
   items: Record<ItemId, number>;
   points: number;
   pos: Pos;

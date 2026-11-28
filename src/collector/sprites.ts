@@ -2,6 +2,9 @@
 import { bossSvg, creatureSvg } from '../venom/art';
 import type { BossId } from '../venom/data';
 import { SPECIES } from './data/species';
+import { CUSTOM_ART } from './art2';
+
+const bossArt = (id: string): string => (CUSTOM_ART[id] ? CUSTOM_ART[id]() : bossSvg(id as BossId));
 
 const cache = new Map<string, Promise<HTMLCanvasElement>>();
 
@@ -69,7 +72,7 @@ export function monSprite(sp: string, stage: number, size: number, flip = false)
   if (!p) {
     const s = SPECIES[sp];
     if (s.art.startsWith('boss:')) {
-      const base = pixelize(bossSvg(s.art.slice(5) as BossId), size, s.hue ?? 0);
+      const base = pixelize(bossArt(s.art.slice(5)), size, s.hue ?? 0);
       p = flip ? base.then(mirror) : base;
     } else p = pixelize(creatureSvg(s.art, stage, flip), size, s.hue ?? 0);
     cache.set(key, p);
@@ -77,11 +80,11 @@ export function monSprite(sp: string, stage: number, size: number, flip = false)
   return p;
 }
 
-export function bossSprite(id: BossId, size: number, flip = false): Promise<HTMLCanvasElement> {
+export function bossSprite(id: BossId | string, size: number, flip = false): Promise<HTMLCanvasElement> {
   const key = `boss:${id}:${size}:${flip ? 1 : 0}`;
   let p = cache.get(key);
   if (!p) {
-    const base = pixelize(bossSvg(id), size);
+    const base = pixelize(bossArt(id), size);
     p = flip ? base.then(mirror) : base;
     cache.set(key, p);
   }

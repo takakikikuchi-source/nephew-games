@@ -5,6 +5,7 @@ import { tone, unlockAudio } from '../common/sound';
 import { rb } from '../common/text';
 import { COMMON_CSS } from '../common/ui';
 import { BattleView } from './battleui';
+import { countBattle, hatch, tickEggs } from './eggs';
 import { BOSSES, bossLevel, makeBoss } from './bosses';
 import { SPECIES, STARTERS } from './data/species';
 import { TRAITS } from './data/traits';
@@ -13,7 +14,7 @@ import { MAPS, type Npc, type Warp } from './maps';
 import { boxHouse, healHouse, openMenu, openShop } from './menus';
 import { spOf, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
-import { healAll, loadSave, startWith, writeSave, type Save } from './state';
+import { bossesBeaten, healAll, loadSave, startWith, writeSave, type Save } from './state';
 import { $, advance, cancelChoice, chip, choose, hideMsg, say, sayAll, sleep, stars } from './ui';
 
 const style = document.createElement('style');
@@ -189,7 +190,14 @@ function onAct(act: string, npc?: Npc): void {
       await healHouse(S);
       S.lastHeal = { ...S.pos };
     } else if (act === 'box') await boxHouse(S);
-    else if (act === 'tower') await sayAll(['とびらは かたく しまっている…', '4つの エリアの ボスを たおすと、ひらくらしい。']);
+    else if (act === 'tower') {
+      if (bossesBeaten(S) >= 4) {
+        await say('4ひきの ボスの ちからで、タワーの とびらが ひらいた！');
+        onWarp({ x: 0, y: 0, to: 'tower1', tx: 9, ty: 17, dir: 2 });
+        return;
+      }
+      await sayAll(['とびらは かたく しまっている…', `4つの エリアの ボスを たおすと、ひらくらしい。（いま ${bossesBeaten(S)}/4）`]);
+    }
     else if (act === 'master') await masterTalk();
     else if (act.startsWith('go:')) {
       const [, map, x, y, d] = act.split(':');
@@ -214,6 +222,12 @@ function onAct(act: string, npc?: Npc): void {
 const CHESTS: Record<string, { items?: Partial<Record<'bin' | 'kizu' | 'dokukeshi' | 'wazakusuri' | 'iibin', number>>; points?: number }> = {
   mori1: { items: { bin: 3, kizu: 1 } },
   mori2: { items: { wazakusuri: 1 }, points: 150 },
+  sabaku1: { items: { bin: 3, kizu: 2 } },
+  sabaku2: { items: { iibin: 2 }, points: 200 },
+  umi1: { items: { bin: 3, dokukeshi: 2 } },
+  umi2: { items: { wazakusuri: 2 }, points: 250 },
+  jungle1: { items: { iibin: 2, kizu: 2 } },
+  jungle2: { items: { wazakusuri: 2 }, points: 300 },
 };
 async function openChest(id: string): Promise<void> {
   const key = `chest:${id}`;
@@ -260,13 +274,19 @@ async function bossFight(id: string): Promise<void> {
   hideMsg();
   const foe = makeBoss(S, id);
   const lv = foe.lv;
-  const bv = new BattleView(S, { foe, wild: false, boss: id, bossName: def.name, canCatch: !!rec?.beaten, bg: MAPS[S.pos.map].bg });
+  const bv = new BattleView(S, { foe, wild: false, boss: id, bossName: def.name, canCatch: !!rec?.beaten, chimera: id === 'chimera', bg: MAPS[S.pos.map].bg });
   const r = await bv.run();
+  if (r !== 'lose') await afterBattle();
   if (r === 'lose') {
     await lose();
   } else if (r === 'catch') {
     S.bosses[id] = { beaten: true, lv: rec?.lv ?? lv, caught: true };
-  } else if (r === 'win' && !rec?.beaten) {
+  } else if (r === 'win' && !rec?.beaten && id === 'chimera') {
+    S.bosses[id] = { beaten: true, lv, caught: false };
+    S.flags.cleared = true;
+    persist();
+    await ending();
+  } else if (r === 'win' && !rec?.beaten && def.area !== 'tower') {
     S.bosses[id] = { beaten: true, lv, caught: false };
     S.stage[def.area] = 2;
     tone(784, 0.15, 'square', 0.12);
@@ -280,6 +300,24 @@ async function bossFight(id: string): Promise<void> {
   }
   persist();
   toField();
+}
+
+async function ending(): Promise<void> {
+  tone(523, 0.2, 'square', 0.12);
+  tone(659, 0.2, 'square', 0.12, 0.2);
+  tone(784, 0.2, 'square', 0.12, 0.4);
+  tone(1046, 0.6, 'square', 0.12, 0.6);
+  const caught = Object.keys(S.caught).filter((k) => !k.startsWith('b_')).length;
+  const ov = $('#overlay');
+  ov.hidden = false;
+  ov.innerHTML = rb(`<div class="ending"><h2>おめでとう！</h2><p>キメラを たおした！</p><p>きみは りっぱな<br><b>ベノム・コレクター マスター</b>だ！</p><p>つかまえた {生|い}き{物|もの}　${caught} しゅるい</p></div>`);
+  await sayAll([
+    '{師匠|ししょう}「ようやった！ わしの でしの なかで いちばんじゃ！」',
+    '{師匠|ししょう}「でも {毒|どく}の {生|い}き{物|もの}の せかいは まだまだ ひろい。{図鑑|ずかん}を ぜんぶ うめてみせよ！」',
+    'もういちど タワーへ くると、キメラを つかまえる チャンスが あるぞ！',
+  ]);
+  ov.hidden = true;
+  ov.innerHTML = '';
 }
 
 async function masterTalk(): Promise<void> {
@@ -312,6 +350,29 @@ function onStep(): void {
   S.steps++;
   if (S.steps % 25 === 0) persist();
   updateTop();
+  const born = tickEggs(S);
+  if (born.length) {
+    field.active = false;
+    field.held = null;
+    void (async () => {
+      busy = true;
+      mode('talk');
+      $('#cmd').innerHTML = '';
+      for (const e of born) await hatch(S, e);
+      persist();
+      toField();
+    })();
+  }
+}
+
+// たたかいの あと：たまごの へやの カウント
+async function afterBattle(): Promise<void> {
+  countBattle(S);
+  const d = S.daycare;
+  if (d.ready && !d.told) {
+    d.told = true;
+    await say('あずけ{屋|や}さんから ことづて：「たまごが うまれたよ！ どこの {町|まち}の あずけ{屋|や}さんでも わたせるよ」');
+  }
 }
 
 function onWild(w: WildEnt): void {
@@ -323,6 +384,7 @@ function onWild(w: WildEnt): void {
     const r = await bv.run();
     field.removeWild(w);
     if (r === 'lose') await lose();
+    else await afterBattle();
     persist();
     toField();
   })();

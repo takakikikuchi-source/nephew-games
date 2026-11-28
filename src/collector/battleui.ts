@@ -298,7 +298,7 @@ export class BattleView {
                 const pp = mv.pp ? `${x.pp}/${maxPP(m, x.id)}` : '';
                 const n = upsOnMove(x);
                 const color = mv.type === 'none' ? '#8a8296' : TYPES[mv.type].color;
-                return `<button class="mv" data-i="${i}" style="--tc:${color}" ${usable.includes(i) ? '' : 'disabled'}><span class="nmrow"><b>${rb(mv.name)}</b>${mark}</span><span class="meta"><i>${mv.type === 'none' ? 'ふつう' : rb(TYPES[mv.type].name)}</i>${n ? `<span class="ups">${'★'.repeat(n)}</span>` : ''}<em>${pp}</em></span><span class="s">${rb(mv.desc || `いりょく ${mv.power}`)}</span></button>`;
+                return `<button class="mv" data-i="${i}" style="--tc:${color}" ${usable.includes(i) ? '' : 'disabled'}><span class="nmrow"><b>${rb(mv.name)}</b>${mark}${n ? `<span class="ups">${'★'.repeat(n)}</span>` : ''}<em>${pp}</em></span><span class="s">${rb(mv.desc || `いりょく ${mv.power}`)}</span></button>`;
               })
               .join('')
           : `<button class="mv" data-s="1" style="--tc:#8a8296"><span class="nmrow"><b>たいあたり</b></span><span class="s">わざが ぜんぶ なくなった！</span></button>`;

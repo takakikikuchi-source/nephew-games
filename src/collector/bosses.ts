@@ -7,12 +7,17 @@ import type { Save } from './state';
 export interface BossDef {
   id: string;
   name: string;
-  area: AreaId;
+  area: AreaId | 'tower';
   moves: string[];
   intro: string[];
 }
 
 export const BOSSES: Record<string, BossDef> = {
+  chimera: {
+    id: 'chimera', name: 'キメラ', area: 'tower',
+    moves: ['tobikakaru', 'sasoribari', 'mimisen', 'crash'],
+    intro: ['タワーの てっぺんに、みたことのない {生|い}き{物|もの}が いた…', 'コブラの あたま、サソリの しっぽ、クモの あし、ヤドクガエルのような ひふ。ほんとうには いない、つくりものの {生|い}き{物|もの}だ！', 'キメラ「グオオオ……！」', 'キメラは ターンごとに タイプが かわる。つぎの タイプを みて、なかまを こうたいしよう！'],
+  },
   mongoose: {
     id: 'mongoose', name: 'マングース', area: 'mori',
     moves: ['subayakami', 'hikkaku', 'kewosakadateru', 'horikaesu'],
@@ -39,14 +44,16 @@ export const BOSSES: Record<string, BossDef> = {
 const BOSS_SPECIES: Species[] = [
   { id: 'b_mongoose', name: 'マングース', type: 'mam', star: 3, area: 'mori', poison: [], trait: 'dokunitsuyoi', pattern: 'A', art: 'boss:mongoose', facts: ['ヘビを たべる どうぶつ。{毒|どく}ヘビに かまれても たおれにくい。'], growth: { hp: 70, atk: 65, def: 50, spd: 70, tox: 30, res: 85 }, base: { hp: 30, atk: 8, def: 6, spd: 8, tox: 4, res: 8 } },
   { id: 'b_hebikui', name: 'ヘビクイワシ', type: 'bird', star: 3, area: 'sabaku', poison: [], trait: 'kick', pattern: 'A', art: 'boss:hebikui', facts: ['ながい あしで ヘビを けって しとめる アフリカの とり。'], growth: { hp: 65, atk: 75, def: 45, spd: 65, tox: 30, res: 70 }, base: { hp: 30, atk: 9, def: 5, spd: 8, tox: 4, res: 7 } },
-  { id: 'b_umigame', name: 'アカウミガメ', type: 'rep', star: 3, area: 'umi', poison: [], trait: 'kataikoura', pattern: 'D', art: 'boss:hebikui', facts: ['クラゲを たべる うみの カメ。カツオノエボシも たべてしまう。'], growth: { hp: 85, atk: 55, def: 80, spd: 30, tox: 30, res: 80 }, base: { hp: 34, atk: 7, def: 9, spd: 4, tox: 4, res: 8 } },
+  { id: 'b_umigame', name: 'アカウミガメ', type: 'rep', star: 3, area: 'umi', poison: [], trait: 'kataikoura', pattern: 'D', art: 'boss:umigame', facts: ['クラゲを たべる うみの カメ。カツオノエボシも たべてしまう。'], growth: { hp: 85, atk: 55, def: 80, spd: 30, tox: 30, res: 80 }, base: { hp: 34, atk: 7, def: 9, spd: 4, tox: 4, res: 8 } },
   { id: 'b_mitsuanaguma', name: 'ミツアナグマ', type: 'mam', star: 3, area: 'jungle', poison: [], trait: 'dokunitsuyoi', pattern: 'D', art: 'boss:mitsuanaguma', facts: ['ハチの すも コブラも おそう、こわいもの しらずの どうぶつ。'], growth: { hp: 80, atk: 70, def: 65, spd: 50, tox: 30, res: 90 }, base: { hp: 34, atk: 9, def: 8, spd: 6, tox: 4, res: 9 } },
 ];
+BOSS_SPECIES.push({ id: 'b_chimera', name: 'キメラ', type: 'chimera', star: 3, area: 'mori', poison: ['shibire', 'chi', 'itami', 'kowashi'], trait: 'henshin', pattern: 'C', art: 'boss:chimera', facts: ['ほんとうには いない、ゲームの なかだけの {生|い}き{物|もの}。{毒|どく}の {生|い}き{物|もの}を まぜあわせて つくられた。'], growth: { hp: 95, atk: 80, def: 70, spd: 65, tox: 85, res: 90 }, base: { hp: 44, atk: 11, def: 9, spd: 8, tox: 11, res: 10 } });
 for (const s of BOSS_SPECIES) SPECIES[s.id] = s;
 
 export function bossLevel(s: Save, id: string): number {
   const rec = s.bosses[id];
   if (rec?.beaten) return rec.lv; // 再戦は はじめて たおしたときと おなじ つよさ
+  if (id === 'chimera') return 36;
   const n = Object.values(s.bosses).filter((b) => b.beaten).length;
   return 14 + 4 * n;
 }
