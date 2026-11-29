@@ -1,8 +1,9 @@
 // ナビ：道の さがし方（いちばん 近い 道）・曲がる 案内・大きな 地図
-import type { Place, REdge, World } from './world';
+import { TOWN_NAMES, type Place, type REdge, type World } from './world';
 
 export interface Route {
   pts: [number, number][];
+  marks: { i: number; kind: 'exit' | 'enter'; name: string }[]; // 高速の でぐち・いりぐち（pts の 番号）
   dest: Place;
   len: number;
 }
@@ -16,37 +17,84 @@ export interface Guide {
 function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
   const dx = bx - ax;
   const dz = bz - az;
-  const l2 = dx * dx + dz * dz;
+  const l2 = dx * dx + dz * dz || 1;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
   return { d: Math.hypot(px - (ax + dx * t), pz - (az + dz * t)), t };
 }
 
-export function nearestEdge(w: World, x: number, z: number): { e: REdge; t: number; d: number } {
-  let best = { e: w.edges[0], t: 0, d: 1e9 };
-  for (const e of w.edges) {
-    const A = w.nodes[e.a];
-    const B = w.nodes[e.b];
-    const r = segDist(x, z, A.x, A.z, B.x, B.z);
-    if (r.d < best.d) best = { e, t: r.t, d: r.d };
+// 線の 上で いちばん 近い ところ（s = a から はかった きょり）
+function onPoly(e: REdge, x: number, z: number) {
+  let best = { d: 1e9, s: 0 };
+  let acc = 0;
+  for (let i = 0; i < e.pts.length - 1; i++) {
+    const [ax, az] = e.pts[i];
+    const [bx, bz] = e.pts[i + 1];
+    const l = Math.hypot(bx - ax, bz - az);
+    const r = segDist(x, z, ax, az, bx, bz);
+    if (r.d < best.d) best = { d: r.d, s: acc + r.t * l };
+    acc += l;
   }
   return best;
 }
 
-// いちばん 近い 道のりを さがす（ダイクストラ）
-export function findRoute(w: World, x: number, z: number, yaw: number, speed: number, dest: Place): Route {
+// y：いまの 高さ（高架の 上なら 高速道路だけ）
+export function nearestEdge(w: World, x: number, z: number, y = 0): { e: REdge; t: number; d: number } {
+  let best = { e: w.edges[0], t: 0, d: 1e9 };
+  for (const e of w.edges) {
+    if (y > 6 ? e.kind === 'road' : y < 3 ? e.kind === 'hwy' : e.kind !== 'ramp') continue;
+    const r = onPoly(e, x, z);
+    if (r.d < best.d) best = { e, t: r.s / e.len, d: r.d };
+  }
+  return best;
+}
+
+// 線の 一部（s0 から s1 へ。どちら 向きでも）
+function polySlice(e: REdge, s0: number, s1: number): [number, number][] {
+  const out: [number, number][] = [];
+  const P = e.pts;
+  const cum = [0];
+  for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const at = (s: number): [number, number] => {
+    let i = 0;
+    while (i < P.length - 2 && cum[i + 1] < s) i++;
+    const l = cum[i + 1] - cum[i] || 1;
+    const t = Math.max(0, Math.min(1, (s - cum[i]) / l));
+    return [P[i][0] + (P[i + 1][0] - P[i][0]) * t, P[i][1] + (P[i + 1][1] - P[i][1]) * t];
+  };
+  out.push(at(s0));
+  if (s1 > s0) for (let i = 0; i < P.length; i++) if (cum[i] > s0 && cum[i] < s1) out.push(P[i]);
+  if (s1 < s0) for (let i = P.length - 1; i >= 0; i--) if (cum[i] < s0 && cum[i] > s1) out.push(P[i]);
+  out.push(at(s1));
+  return out;
+}
+
+// いちばん 近い 道のりを さがす（ダイクストラ。一方通行も まもる）
+export function findRoute(w: World, x: number, z: number, yaw: number, speed: number, dest: Place, y = 0): Route {
   const N = w.nodes.length;
   const dist = new Array(N).fill(Infinity);
   const prev = new Array(N).fill(-1);
+  const prevE = new Array(N).fill(-1);
   const done = new Array(N).fill(false);
-  const cur = nearestEdge(w, x, z);
-  const A = w.nodes[cur.e.a];
-  const B = w.nodes[cur.e.b];
+  const cur = nearestEdge(w, x, z, y);
+  const ce = cur.e;
+  const A = w.nodes[ce.a];
+  const B = w.nodes[ce.b];
   const fx = -Math.sin(yaw);
   const fz = -Math.cos(yaw);
-  const toB = ((B.x - A.x) * fx + (B.z - A.z) * fz) / cur.e.len;
-  const uturn = speed > 2 ? 250 : 40;
-  dist[A.id] = cur.t * cur.e.len + (toB > 0.3 ? uturn : 0);
-  dist[B.id] = (1 - cur.t) * cur.e.len + (toB < -0.3 ? uturn : 0);
+  const sNow = cur.t * ce.len;
+  // 道の 向きと トラックの 向き
+  const look = polySlice(ce, Math.max(0, sNow - 5), Math.min(ce.len, sNow + 5));
+  const ddx = look[look.length - 1][0] - look[0][0];
+  const ddz = look[look.length - 1][1] - look[0][1];
+  const toB = (ddx * fx + ddz * fz) / (Math.hypot(ddx, ddz) || 1);
+  // かかる 時間で くらべる（高速道路は はやい）
+  const sp = (e: REdge) => (e.kind === 'hwy' ? 22 : e.kind === 'ramp' ? 14 : e.major ? 13 : 8.5);
+  const uturn = speed > 2 ? 25 : 4;
+  if (ce.oneway) dist[B.id] = ((1 - cur.t) * ce.len) / sp(ce);
+  else {
+    dist[A.id] = (cur.t * ce.len) / sp(ce) + (toB > 0.3 ? uturn : 0);
+    dist[B.id] = ((1 - cur.t) * ce.len) / sp(ce) + (toB < -0.3 ? uturn : 0);
+  }
   for (;;) {
     let u = -1;
     for (let i = 0; i < N; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
@@ -54,11 +102,13 @@ export function findRoute(w: World, x: number, z: number, yaw: number, speed: nu
     done[u] = true;
     for (const id of w.nodes[u].edges) {
       const e = w.edges[id];
+      if (e.oneway && e.a !== u) continue;
       const v = e.a === u ? e.b : e.a;
-      const nd = dist[u] + e.len;
+      const nd = dist[u] + e.len / sp(e) + (w.nodes[v].sig ? 6 : 0);
       if (nd < dist[v]) {
         dist[v] = nd;
         prev[v] = u;
+        prevE[v] = id;
       }
     }
   }
@@ -66,26 +116,34 @@ export function findRoute(w: World, x: number, z: number, yaw: number, speed: nu
   const DA = w.nodes[de.a];
   const DB = w.nodes[de.b];
   const te = segDist(dest.entry[0], dest.entry[1], DA.x, DA.z, DB.x, DB.z).t;
-  const costA = dist[DA.id] + te * de.len;
-  const costB = dist[DB.id] + (1 - te) * de.len;
-  let last = costA <= costB ? DA.id : DB.id;
-  let total = Math.min(costA, costB);
+  const costA = dist[DA.id] + (te * de.len) / sp(de);
+  const costB = dist[DB.id] + ((1 - te) * de.len) / sp(de);
   // おなじ 道の 上で、前に ある とき
-  if (cur.e.id === de.id) {
-    const ahead = ((dest.entry[0] - x) * fx + (dest.entry[1] - z) * fz) > 0;
-    if (ahead || speed < 1) {
-      const d = Math.hypot(dest.entry[0] - x, dest.entry[1] - z);
-      return { pts: [[x, z], dest.entry, [dest.spot.cx, dest.spot.cz]], dest, len: d };
-    }
+  if (ce.id === de.id) {
+    const ahead = (dest.entry[0] - x) * fx + (dest.entry[1] - z) * fz > 0;
+    if (ahead || speed < 1) return { pts: [[x, z], dest.entry, [dest.spot.cx, dest.spot.cz]], marks: [], dest, len: Math.hypot(dest.entry[0] - x, dest.entry[1] - z) };
   }
+  let last = costA <= costB ? DA.id : DB.id;
+  const total = Math.min(costA, costB);
   const path: number[] = [];
   while (last >= 0) {
     path.unshift(last);
     last = prev[last];
   }
-  const pts: [number, number][] = [[x, z], ...path.map((i) => [w.nodes[i].x, w.nodes[i].z] as [number, number]), dest.entry, [dest.spot.cx, dest.spot.cz]];
-  total += Math.hypot(dest.spot.cx - dest.entry[0], dest.spot.cz - dest.entry[1]);
-  return { pts, dest, len: total };
+  const pts: [number, number][] = [[x, z]];
+  const marks: Route['marks'] = [];
+  // いまの 道の のこり
+  const first = w.nodes[path[0]];
+  pts.push(...polySlice(ce, sNow, first.id === ce.b ? ce.len : 0).slice(1));
+  for (let k = 1; k < path.length; k++) {
+    const e = w.edges[prevE[path[k]]];
+    const fromA = e.a === path[k - 1];
+    if (e.kind === 'ramp') marks.push({ i: pts.length - 1, kind: w.nodes[path[k - 1]].y > 5 ? 'exit' : 'enter', name: e.name });
+    const seg = fromA ? e.pts : [...e.pts].reverse();
+    pts.push(...seg.slice(1));
+  }
+  pts.push(dest.entry, [dest.spot.cx, dest.spot.cz]);
+  return { pts, marks, dest, len: total + Math.hypot(dest.spot.cx - dest.entry[0], dest.spot.cz - dest.entry[1]) };
 }
 
 // つぎに すること（曲がる 方向と きょり）
@@ -95,7 +153,6 @@ export function guide(r: Route, x: number, z: number, yaw: number, onRoad = true
   const toEntry0 = Math.hypot(r.dest.entry[0] - x, r.dest.entry[1] - z);
   if (toSpot < 18) return { arrow: 'P', text: 'ここに とめてね', dist: null, near: true };
   if (toSpot < 70 && (!onRoad || toEntry0 < 12)) {
-    // すぐ 近く：とめる ばしょの 方向を そのまま 出す
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     const dx = (r.dest.spot.cx - x) / toSpot;
@@ -108,6 +165,9 @@ export function guide(r: Route, x: number, z: number, yaw: number, onRoad = true
   }
   let acc = Math.hypot(p[1][0] - x, p[1][1] - z);
   for (let i = 1; i < p.length - 2; i++) {
+    const mk = r.marks.find((m) => m.i === i);
+    if (mk && mk.kind === 'exit') return { arrow: '↖', text: 'でぐち（ひだり）', dist: acc, near: false };
+    if (mk && mk.kind === 'enter' && acc < 250) return { arrow: '↑', text: '高速の いりぐち', dist: acc, near: false };
     const inx = p[i][0] - p[i - 1][0];
     const inz = p[i][1] - p[i - 1][1];
     const ox = p[i + 1][0] - p[i][0];
@@ -117,12 +177,11 @@ export function guide(r: Route, x: number, z: number, yaw: number, onRoad = true
     const dot = (inx * ox + inz * oz) / (li * lo);
     const cross = (inx * oz - inz * ox) / (li * lo);
     if (i === 1) {
-      // 来た 向きと 反対なら Uターン
       const fx = -Math.sin(yaw);
       const fz = -Math.cos(yaw);
       if ((inx * fx + inz * fz) / li < -0.5 && acc > 8) return { arrow: '↩', text: 'Uターン', dist: null, near: false };
     }
-    if (dot < 0.7) return { arrow: cross > 0 ? '→' : '←', text: cross > 0 ? 'みぎ' : 'ひだり', dist: acc, near: false };
+    if (dot < 0.7 && li > 3 && lo > 3) return { arrow: cross > 0 ? '→' : '←', text: cross > 0 ? 'みぎ' : 'ひだり', dist: acc, near: false };
     acc += lo;
   }
   const e = r.pts[r.pts.length - 2];
@@ -135,7 +194,7 @@ export function guide(r: Route, x: number, z: number, yaw: number, onRoad = true
     const side = fx * sz - fz * sx > 0 ? 'みぎがわ' : 'ひだりがわ';
     return { arrow: '★', text: `もうすぐ（${side}）`, dist: toEntry, near: true };
   }
-  return { arrow: '↑', text: 'まっすぐ', dist: toEntry, near: false };
+  return { arrow: '↑', text: 'まっすぐ', dist: acc, near: false };
 }
 
 // ---------------- 大きな 地図 ----------------
@@ -216,7 +275,7 @@ export class MapView {
   }
 
   private zoom(k: number) {
-    this.scale = Math.max(0.15, Math.min(3, this.scale * k));
+    this.scale = Math.max(0.03, Math.min(3, this.scale * k));
   }
   show(): void {
     this.open = true;
@@ -275,7 +334,7 @@ export class MapView {
       g.fillStyle = fill;
       g.fillRect(a, b, c - a, d - b);
     };
-    rect(W.bounds, '#ebe7de');
+    for (const t of W.towns) rect(t.r, '#ebe7de');
     for (const b of W.blocks) rect(b.r, '#f6f3ec');
     for (const a of W.areas) rect(a.r, a.color);
     // 線路
@@ -297,6 +356,7 @@ export class MapView {
     // 道
     for (const pass of [0, 1])
       for (const e of W.edges) {
+        if (e.kind !== 'road') continue;
         const A = W.nodes[e.a];
         const B = W.nodes[e.b];
         const [ax, ay] = this.toScreen(A.x, A.z);
@@ -309,6 +369,34 @@ export class MapView {
         g.moveTo(ax, ay);
         g.lineTo(bx, by);
         g.stroke();
+      }
+    // 高速道路と ランプ（緑）
+    for (const pass of [0, 1])
+      for (const e of W.edges) {
+        if (e.kind === 'road') continue;
+        const w = Math.max(e.kind === 'hwy' ? 5 : 3, (e.kind === 'hwy' ? 9 : 5) * this.scale) * k;
+        g.strokeStyle = pass === 0 ? '#1b6e33' : '#3fbf6a';
+        g.lineWidth = pass === 0 ? w + 3 * k : w;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        g.beginPath();
+        e.pts.forEach(([x, z], i) => {
+          const [sx, sy] = this.toScreen(x, z);
+          if (i) g.lineTo(sx, sy);
+          else g.moveTo(sx, sy);
+        });
+        g.stroke();
+      }
+    // 街の 名前（とおくから 見た とき）
+    if (this.scale < 0.25)
+      for (const t of W.towns) {
+        const [mx, my] = this.toScreen((t.r[0] + t.r[2]) / 2, (t.r[1] + t.r[3]) / 2);
+        g.font = `900 ${20 * k}px "Hiragino Sans","BIZ UDPGothic","Meiryo",sans-serif`;
+        g.lineWidth = 6 * k;
+        g.strokeStyle = 'rgba(255,255,255,.9)';
+        g.strokeText(TOWN_NAMES[t.name] ?? t.name, mx, my);
+        g.fillStyle = '#1b2330';
+        g.fillText(TOWN_NAMES[t.name] ?? t.name, mx, my);
       }
     // 道の 名前
     g.font = `800 ${12 * k}px "Hiragino Sans","BIZ UDPGothic","Meiryo",sans-serif`;

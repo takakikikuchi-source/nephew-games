@@ -1,7 +1,8 @@
 // 越谷の 街（道の あみめ・建物・駅・神社・レイクタウン・こしがや運送 センター）
 import * as THREE from 'three';
 import grassUrl from '../shinkansen/assets/grass.jpg';
-import { Batch, boxParts, flatRect, gableGeo, inst, M, std } from './geom';
+import { Batch, boxParts, flatRect, gableGeo, inst, M, Path, std } from './geom';
+import { buildHighway, HY, type Hwy, type Strip, type Toll } from './hwy';
 import { asphaltTex, canvasTex, concreteTex, corrugatedTex, darumaFaceTex, facadeTex, guideSignTex, paverTex, rng, roofTileTex, shutterTex, signTex, speedSignTex, type Facade } from './tex';
 
 export type Rect = [number, number, number, number]; // x0, z0, x1, z1
@@ -18,6 +19,8 @@ export interface RNode {
   sig: boolean;
   stop: boolean; // 「止まれ」（たての 道から 来る ほう）
   off: number; // 信号の ずれ
+  y: number; // 高さ（高速道路の 上は 10）
+  town: string;
 }
 export interface REdge {
   id: number;
@@ -30,6 +33,9 @@ export interface REdge {
   side: number; // 歩道
   len: number;
   name: string;
+  kind: 'road' | 'hwy' | 'ramp';
+  pts: [number, number][]; // 道の 線（ナビで 使う）
+  oneway: boolean; // a から b だけ
 }
 export interface Spot {
   x0: number;
@@ -49,6 +55,7 @@ export interface Place {
   edge: number; // 入口の ある 道
   entry: [number, number]; // 道の 上の 入口
   dock?: boolean;
+  town?: string;
 }
 
 export const LANE = 3.25;
@@ -60,6 +67,12 @@ export const RAIL_X = -120;
 const MAJOR = { hw: 6.5, lanes: 2, side: 3 };
 const MINOR = { hw: 3.5, lanes: 1, side: 2 };
 const ROAD_NAMES: Record<string, string> = { 'x0': '日光街道', 'x560': 'レイクタウン通り', 'z-120': '越谷県道' };
+// 東京と 千葉（Z は 南（大きい）から 北へ）
+const XS_T = [-1660, -1500, -1340, -1180, -1020];
+const ZS_T = [3140, 2980, 2820, 2660, 2500];
+const XS_C = [2900, 3060, 3220, 3380];
+const ZS_C = [880, 760, 640, 520, 440];
+export const TOWN_NAMES: Record<string, string> = { koshigaya: '越谷', tokyo: '東京', chiba: '千葉' };
 
 export interface World {
   nodes: RNode[];
@@ -68,6 +81,10 @@ export interface World {
   depot: Place[]; // ドック
   start: { x: number; z: number; yaw: number };
   drivable(x: number, z: number): boolean;
+  surfaceY(x: number, z: number, y: number): number | null; // 走れる 面の 高さ（走れなければ null）
+  hwy: Hwy;
+  tolls: Toll[];
+  towns: { name: string; r: Rect }[];
   light(node: RNode, axis: Axis): Light;
   stopOffset(node: RNode, axis: Axis): number; // 交差点の まん中から 止まれの 線まで
   update(t: number): void;
@@ -89,42 +106,80 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
   const night: { m: THREE.MeshStandardMaterial; on: number }[] = [];
   const glow = <T extends THREE.MeshStandardMaterial>(m: T, on: number) => (night.push({ m, on }), m);
 
-  // ---------------- 道の あみめ ----------------
+  // ---------------- 道の あみめ（3つの 街と、街を つなぐ 下道） ----------------
   const nodes: RNode[] = [];
   const nodeAt = new Map<string, RNode>();
-  const removed = new Set(['380,-120|380,-300', '380,-300|380,-480', '380,-300|560,-300']);
-  for (const z of ZS)
-    for (const x of XS) {
-      if (x === 380 && z === -300) continue;
-      const n: RNode = { id: nodes.length, x, z, edges: [], hx: 0, hz: 0, sig: false, stop: false, off: r() * 40 };
-      nodes.push(n);
-      nodeAt.set(`${x},${z}`, n);
-    }
   const edges: REdge[] = [];
-  const addEdge = (a: RNode, b: RNode, axis: Axis) => {
-    const key = `${a.x},${a.z}|${b.x},${b.z}`;
-    if (removed.has(key)) return;
-    const major = axis === 'z' ? XMAJ.has(a.x) : ZMAJ.has(a.z);
+  const addNode = (x: number, z: number, y = 0, town = ''): RNode => {
+    const k = `${x},${z}`;
+    const ex = nodeAt.get(k);
+    if (ex && y === 0) return ex;
+    const n: RNode = { id: nodes.length, x, z, y, edges: [], hx: 0, hz: 0, sig: false, stop: false, off: r() * 40, town };
+    nodes.push(n);
+    if (y === 0) nodeAt.set(k, n);
+    return n;
+  };
+  const addRoad = (a: RNode, b: RNode, major: boolean, name: string) => {
+    const axis: Axis = a.x === b.x ? 'z' : 'x';
     const spec = major ? MAJOR : MINOR;
-    const e: REdge = { id: edges.length, a: a.id, b: b.id, axis, major, ...spec, len: Math.hypot(b.x - a.x, b.z - a.z), name: (axis === 'z' ? ROAD_NAMES[`x${a.x}`] : ROAD_NAMES[`z${a.z}`]) ?? '' };
+    const e: REdge = { id: edges.length, a: a.id, b: b.id, axis, major, ...spec, len: Math.hypot(b.x - a.x, b.z - a.z), name, kind: 'road', pts: [[a.x, a.z], [b.x, b.z]], oneway: false };
     edges.push(e);
     a.edges.push(e.id);
     b.edges.push(e.id);
+    return e;
   };
-  for (const x of XS)
-    for (let j = 0; j < ZS.length - 1; j++) {
-      const a = nodeAt.get(`${x},${ZS[j]}`);
-      const b = nodeAt.get(`${x},${ZS[j + 1]}`);
-      if (a && b) addEdge(a, b, 'z');
-    }
-  for (const z of ZS)
-    for (let i = 0; i < XS.length - 1; i++) {
-      const a = nodeAt.get(`${XS[i]},${z}`);
-      const b = nodeAt.get(`${XS[i + 1]},${z}`);
-      if (a && b) addEdge(a, b, 'x');
-    }
+  interface TownCfg {
+    id: string;
+    XS: number[];
+    ZS: number[];
+    xmaj: number[];
+    zmaj: number[];
+    removed?: string[];
+    skip?: string[];
+    names: Record<string, string>;
+  }
+  const TOWNS: TownCfg[] = [
+    { id: 'koshigaya', XS, ZS, xmaj: [0, 560], zmaj: [-120], removed: ['380,-120|380,-300', '380,-300|380,-480', '380,-300|560,-300'], skip: ['380,-300'], names: ROAD_NAMES },
+    { id: 'tokyo', XS: XS_T, ZS: ZS_T, xmaj: [-1340], zmaj: [2820], names: { 'x-1340': '中央通り', 'z2820': '東京 大通り' } },
+    { id: 'chiba', XS: XS_C, ZS: ZS_C, xmaj: [3060], zmaj: [640], names: { 'x3060': '千葉 大通り', 'z640': '千葉街道' } },
+  ];
+  for (const T of TOWNS) {
+    for (const z of T.ZS) for (const x of T.XS) if (!T.skip?.includes(`${x},${z}`)) addNode(x, z, 0, T.id);
+    const rm = new Set(T.removed ?? []);
+    for (const x of T.XS)
+      for (let j = 0; j < T.ZS.length - 1; j++) {
+        const a = nodeAt.get(`${x},${T.ZS[j]}`);
+        const b = nodeAt.get(`${x},${T.ZS[j + 1]}`);
+        if (a && b && !rm.has(`${a.x},${a.z}|${b.x},${b.z}`)) addRoad(a, b, T.xmaj.includes(x), T.names[`x${x}`] ?? '');
+      }
+    for (const z of T.ZS)
+      for (let i = 0; i < T.XS.length - 1; i++) {
+        const a = nodeAt.get(`${T.XS[i]},${z}`);
+        const b = nodeAt.get(`${T.XS[i + 1]},${z}`);
+        if (a && b && !rm.has(`${a.x},${a.z}|${b.x},${b.z}`)) addRoad(a, b, T.zmaj.includes(z), T.names[`z${z}`] ?? '');
+      }
+  }
+  // 越谷IC への 道と、東京・千葉へ 行く 下道
+  const N600 = addNode(0, 600, 0, 'koshigaya');
+  const N680 = addNode(0, 680, 0, 'koshigaya');
+  addRoad(nodeAt.get('0,440')!, N600, true, '日光街道');
+  addRoad(N600, N680, true, '日光街道');
+  const K1 = addNode(-90, 600, 0, 'koshigaya');
+  const K2 = addNode(90, 600, 0, 'koshigaya');
+  const K3 = addNode(90, 680, 0, 'koshigaya');
+  const K4 = addNode(-90, 680, 0, 'koshigaya');
+  addRoad(K1, N600, false, 'IC通り');
+  addRoad(N600, K2, false, 'IC通り');
+  addRoad(K4, N680, false, 'IC通り');
+  addRoad(N680, K3, false, 'IC通り');
+  const N2500 = addNode(0, 2500);
+  addRoad(N680, N2500, true, '日光街道（東京へ）');
+  addRoad(N2500, nodeAt.get('-1020,2500')!, true, '日光街道（東京へ）');
+  addRoad(nodeAt.get('560,440')!, nodeAt.get('2900,440')!, true, '千葉への 道');
+  const roadsOf = (n: RNode) => n.edges.map((id) => edges[id]).filter((e) => e.kind === 'road');
   for (const n of nodes) {
-    const es = n.edges.map((id) => edges[id]);
+    const es = roadsOf(n);
+    if (!es.length) continue;
     n.hx = Math.max(0, ...es.filter((e) => e.axis === 'z').map((e) => e.hw)) || Math.max(...es.map((e) => e.hw));
     n.hz = Math.max(0, ...es.filter((e) => e.axis === 'x').map((e) => e.hw)) || Math.max(...es.map((e) => e.hw));
     n.sig = es.some((e) => e.major) && es.length >= 3;
@@ -149,8 +204,8 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
     const hi = lo === A ? B : A;
     return [xs[0] + lo.hx, A.z - e.hw, xs[1] - hi.hx, A.z + e.hw];
   };
-  for (const e of edges) addDrive(...roadRect(e));
-  for (const n of nodes) addDrive(n.x - n.hx, n.z - n.hz, n.x + n.hx, n.z + n.hz);
+  for (const e of edges) if (e.kind === 'road') addDrive(...roadRect(e));
+  for (const n of nodes) if (roadsOf(n).length) addDrive(n.x - n.hx, n.z - n.hz, n.x + n.hx, n.z + n.hz);
 
   // ---------------- 素材 ----------------
   const asph = asphaltTex();
@@ -174,14 +229,16 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
   })();
 
   // 地面
-  const ground = new THREE.Mesh(flatRect(-2000, -2000, 2000, 2000, -0.35, 12), grassMat);
+  const ground = new THREE.Mesh(flatRect(-2600, -1400, 4600, 3900, -0.35, 12), grassMat);
   ground.receiveShadow = true;
   scene.add(ground);
-  const bounds: Rect = [XS[0] - 40, ZS[ZS.length - 1] - 40, XS[XS.length - 1] + 40, ZS[0] + 40];
-  batch.add('lot', lotMat, flatRect(bounds[0], bounds[1], bounds[2], bounds[3], -0.12, 6), false);
+  const towns = TOWNS.map((T) => ({ name: T.id, r: [Math.min(...T.XS) - 40, Math.min(...T.ZS) - 40, Math.max(...T.XS) + 40, Math.max(...T.ZS) + 40] as Rect }));
+  const bounds: Rect = towns[0].r;
+  for (const t of towns) batch.add('lot', lotMat, flatRect(t.r[0], t.r[1], t.r[2], t.r[3], -0.12, 6), false);
 
   // 道路の 面と 歩道
   for (const e of edges) {
+    if (e.kind !== 'road') continue;
     const [x0, z0, x1, z1] = roadRect(e);
     batch.add('road', roadMat, flatRect(x0, z0, x1, z1, 0.01, 9), false);
     for (const s of [-1, 1]) {
@@ -194,9 +251,10 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
     }
   }
   for (const n of nodes) {
+    if (!roadsOf(n).length) continue;
     batch.add('road', roadMat, flatRect(n.x - n.hx, n.z - n.hz, n.x + n.hx, n.z + n.hz, 0.012, 9), false);
     // 角の 歩道
-    const sw = Math.max(...n.edges.map((id) => edges[id].side));
+    const sw = Math.max(...roadsOf(n).map((e) => e.side));
     for (const sx of [-1, 1])
       for (const sz of [-1, 1]) {
         const cx = n.x + sx * (n.hx + sw / 2);
@@ -220,6 +278,7 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
   const stopTexts: THREE.Matrix4[] = [];
   const stopOffset = (n: RNode, axis: Axis) => (axis === 'z' ? n.hz : n.hx) + (n.sig ? 5.5 : 1.2);
   for (const e of edges) {
+    if (e.kind !== 'road') continue;
     const A = nodes[e.a];
     const B = nodes[e.b];
     const ca = e.axis === 'z' ? A.z : A.x;
@@ -372,7 +431,7 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
     batch.add(`roof:${ri}`, roofTiles[ri], g.roof);
     batch.add('gableEnd', gableEnd, g.ends);
   };
-  const building = (x0: number, z0: number, x1: number, z1: number, front: Face, zone: 'center' | 'town') => {
+  const building = (x0: number, z0: number, x1: number, z1: number, front: Face, zone: 'center' | 'town' | 'city') => {
     if (!freeRect([x0, z0, x1, z1])) return;
     reserved.push([x0, z0, x1, z1]);
     const w = x1 - x0;
@@ -380,8 +439,8 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
     const cx = (x0 + x1) / 2;
     const cz = (z0 + z1) / 2;
     const roll = r();
-    if (roll < (zone === 'center' ? 0.1 : 0.5)) return house(x0, z0, x1, z1);
-    if (roll < (zone === 'center' ? 0.5 : 0.72)) {
+    if (roll < (zone === 'city' ? 0 : zone === 'center' ? 0.1 : 0.5)) return house(x0, z0, x1, z1);
+    if (roll < (zone === 'city' ? 0.28 : zone === 'center' ? 0.5 : 0.72)) {
       const fl = 2 + Math.floor(r() * 3);
       const e = facade('shop', apartWalls[Math.floor(r() * apartWalls.length)]);
       box(`f:${e.f.map.id}`, e.mat, cx, cz, w - 1, fl * 3, d - 1, e.tw, e.th);
@@ -392,8 +451,8 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
       shopSign(Math.floor(r() * SHOP_NAMES.length), fx + sx, 3.4, fz + sz, Math.min((front[0] === 'x' ? d : w) - 2, 8), front);
       return;
     }
-    const kind: Kind = zone === 'center' && r() < 0.5 ? 'office' : 'apart';
-    const fl = kind === 'office' ? 4 + Math.floor(r() * 6) : 3 + Math.floor(r() * 3);
+    const kind: Kind = (zone === 'center' && r() < 0.5) || (zone === 'city' && r() < 0.8) ? 'office' : 'apart';
+    const fl = kind === 'office' ? (zone === 'city' ? 8 + Math.floor(r() * 14) : 4 + Math.floor(r() * 6)) : zone === 'city' ? 6 + Math.floor(r() * 6) : 3 + Math.floor(r() * 3);
     const e = facade(kind, (kind === 'office' ? officeWalls : apartWalls)[Math.floor(r() * 2)]);
     box(`f:${e.f.map.id}`, e.mat, cx, cz, w - 1, fl * (kind === 'office' ? 3.5 : 3), d - 1, e.tw, e.th);
   };
@@ -402,7 +461,7 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
   const places: Place[] = [];
   const depot: Place[] = [];
   const edgeOn = (axis: Axis, line: number, along: number) =>
-    edges.find((e) => e.axis === axis && (axis === 'z' ? nodes[e.a].x === line : nodes[e.a].z === line) && along > Math.min(axis === 'z' ? nodes[e.a].z : nodes[e.a].x, axis === 'z' ? nodes[e.b].z : nodes[e.b].x) && along < Math.max(axis === 'z' ? nodes[e.a].z : nodes[e.a].x, axis === 'z' ? nodes[e.b].z : nodes[e.b].x))!;
+    edges.find((e) => e.kind === 'road' && e.axis === axis && (axis === 'z' ? nodes[e.a].x === line : nodes[e.a].z === line) && along > Math.min(axis === 'z' ? nodes[e.a].z : nodes[e.a].x, axis === 'z' ? nodes[e.b].z : nodes[e.b].x) && along < Math.max(axis === 'z' ? nodes[e.a].z : nodes[e.a].x, axis === 'z' ? nodes[e.b].z : nodes[e.b].x))!;
   // 道の わきに 駐車場（入口つき）。sideSign = 道から 見て ブロックが ある がわ
   const lot = (axis: Axis, line: number, sideSign: number, c: number, w: number, d: number, spots: number) => {
     const e = edgeOn(axis, line, c);
@@ -759,65 +818,251 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
     scene.add(train);
   }
 
-  // ---------------- ふつうの 区画を うめる ----------------
-  const isCenter = (x: number, z: number) => Math.hypot(x - RAIL_X, z - STATION_Z) < 280 || Math.abs(x) < 60 || Math.abs(z + 120) < 60;
-  for (let i = 0; i < XS.length - 1; i++)
-    for (let j = 0; j < ZS.length - 1; j++) {
-      const bx0 = XS[i] + xHW(XS[i]) + 0.5;
-      const bx1 = XS[i + 1] - xHW(XS[i + 1]) - 0.5;
-      const bz0 = ZS[j + 1] + zHW(ZS[j + 1]) + 0.5;
-      const bz1 = ZS[j] - zHW(ZS[j]) - 0.5;
-      blocks.push({ r: [bx0, bz0, bx1, bz1], kind: 'town' });
-      // まわりの 道ぞい（道に 向く）
-      const front = (axis: Axis, along0: number, along1: number, sideFix: number, dir: number, face: Face) => {
-        let a = along0 + 2;
-        while (a < along1 - 8) {
-          const wl = 10 + r() * 12;
-          const dep = 13 + r() * 9;
-          const b = Math.min(a + wl, along1 - 1);
-          const zone = isCenter(axis === 'z' ? sideFix : (a + b) / 2, axis === 'z' ? (a + b) / 2 : sideFix) ? 'center' : 'town';
-          if (b - a > 8 && r() > 0.08) {
-            if (axis === 'z') building(Math.min(sideFix, sideFix + dir * dep), a, Math.max(sideFix, sideFix + dir * dep), b, face, zone);
-            else building(a, Math.min(sideFix, sideFix + dir * dep), b, Math.max(sideFix, sideFix + dir * dep), face, zone);
-          }
-          a = b + 1 + r() * 2;
-        }
-      };
-      front('z', bz0, bz1, bx0, 1, 'x-');
-      front('z', bz0, bz1, bx1, -1, 'x+');
-      front('x', bx0, bx1, bz0, 1, 'z-');
-      front('x', bx0, bx1, bz1, -1, 'z+');
-      // 中は 家・アパート・駐車場・畑
-      for (let x = bx0 + 24; x < bx1 - 26; x += 15)
-        for (let z = bz0 + 24; z < bz1 - 26; z += 16) {
-          const q: Rect = [x, z, x + 13, z + 14];
-          if (!freeRect(q)) continue;
-          const roll = r();
-          if (roll < 0.72) {
-            reserved.push(q);
-            house(q[0], q[1], q[2], q[3]);
-          } else if (roll < 0.82 && freeRect([x, z, x + 28, z + 14])) {
-            const e = facade('apart', apartWalls[Math.floor(r() * 3)]);
-            reserved.push([x, z, x + 28, z + 14]);
-            box(`f:${e.f.map.id}`, e.mat, x + 14, z + 7, 26, 9, 12, e.tw, e.th);
-          } else if (roll < 0.9) {
-            reserved.push(q);
-            batch.add('field', std({ color: '#7d6a4d', roughness: 1 }), flatRect(q[0], q[1], q[2], q[3], 0.03, 2), false);
-          } else tree(x + 6, z + 7, 0.9 + r() * 0.4);
-        }
+  // ---------------- 東京 ----------------
+  {
+    // 高い タワー
+    const tx = -1100;
+    const tz = 2900;
+    reserved.push([tx - 40, tz - 40, tx + 40, tz + 40]);
+    areas.push({ r: [tx - 40, tz - 40, tx + 40, tz + 40], color: '#d8dbe8', label: 'タワー' });
+    const lat = canvasTex(64, 256, (g) => {
+      g.fillStyle = '#eef1f4';
+      g.fillRect(0, 0, 64, 256);
+      g.strokeStyle = '#aab3bd';
+      g.lineWidth = 3;
+      for (let y = 0; y < 256; y += 32) {
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(64, y + 32);
+        g.moveTo(64, y);
+        g.lineTo(0, y + 32);
+        g.stroke();
+      }
+    }, { repeat: true });
+    lat.repeat.set(12, 20);
+    const tm = std({ map: lat, metalness: 0.5, roughness: 0.4 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(5, 22, 340, 24, 1, true), tm);
+    body.position.set(tx, 170, tz);
+    body.castShadow = true;
+    scene.add(body);
+    const deckMat = glow(std({ color: '#cfd6de', emissive: '#7fc8ff', emissiveIntensity: 0, metalness: 0.4, roughness: 0.3 }), 1.4);
+    for (const [yy, rr, hh] of [[220, 17, 14], [290, 11, 9]]) {
+      const d = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, hh, 24), deckMat);
+      d.position.set(tx, yy, tz);
+      d.castShadow = true;
+      scene.add(d);
     }
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 2, 90, 10), std({ color: '#e9ecef', metalness: 0.6, roughness: 0.3 }));
+    ant.position.set(tx, 385, tz);
+    scene.add(ant);
+    const L = lot('x', 2820, 1, tx, 26, 14, 2);
+    storeBuilding(L, 'x', 1, tx, 26, 12, 6, '#efe7d6', 'タワーの おみやげや', '#4c6ef5');
+    addPlace('tower', 'タワーの おみやげや', 'たわー', '#4c6ef5', L);
+  }
+  {
+    // 大きな 駅（赤い レンガ）
+    const L = lot('z', -1340, -1, 2740, 24, 14, 2);
+    const x1 = L.far - 2;
+    const x0 = -1488;
+    reserved.push([x0, 2672, x1, 2808]);
+    areas.push({ r: [x0, 2672, x1, 2808], color: '#e7c9bf', label: '東京駅' });
+    const e = facade('office', '#a4462e');
+    box(`f:${e.f.map.id}`, e.mat, (x0 + x1) / 2, 2740, x1 - x0, 14, 120, e.tw, e.th);
+    for (const zz of [2690, 2790]) {
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(9, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), std({ color: '#5b6b63', roughness: 0.6, metalness: 0.3 }));
+      dome.position.set((x0 + x1) / 2 + 20, 14, zz);
+      dome.castShadow = true;
+      scene.add(dome);
+    }
+    const st = signTex(1024, 192, '#ffffff', '#a4462e', [{ t: 'とうきょう えき', size: 120, y: 100 }]);
+    const sg = new THREE.Mesh(new THREE.PlaneGeometry(16, 3), glow(std({ map: st, emissiveMap: st, emissive: '#fff', emissiveIntensity: 0, roughness: 0.5 }), 0.8));
+    sg.rotation.y = Math.PI / 2;
+    sg.position.set(x1 + 0.06, 11, 2740);
+    scene.add(sg);
+    addPlace('eki', 'とうきょう えき', 'えき', '#a4462e', L);
+  }
+  {
+    const L = lot('x', 2660, -1, -1260, 30, 16, 2);
+    storeBuilding(L, 'x', -1, -1260, 60, 44, 34, '#e6e0d6', 'とうきょう デパート', '#c2255c');
+    addPlace('depa', 'とうきょう デパート', 'でぱーと', '#c2255c', L);
+  }
+  {
+    const L = lot('z', -1500, -1, 3060, 28, 16, 2);
+    storeBuilding(L, 'z', -1, 3060, 60, 40, 9, '#d9dde0', 'いちば（さかな・やさい）', '#1c7ed6');
+    addPlace('ichiba', 'とうきょう いちば', 'いちば', '#1c7ed6', L);
+  }
+  // ---------------- 千葉 ----------------
+  {
+    // みなと（コンテナ・クレーン・船）
+    const L = lot('z', 3220, 1, 700, 26, 14, 2);
+    addPlace('port', 'ちば みなと', 'みなと', '#0b7285', L);
+    const y0: Rect = [3250, 650, 3372, 870];
+    reserved.push(y0, [3372, 300, 4200, 1000]);
+    areas.push({ r: [3392, 300, 4200, 1000], color: '#8cc6ef', label: '海' }, { r: y0, color: '#cfd8dc', label: 'みなと' });
+    batch.add('road', roadMat, flatRect(y0[0], y0[1], 3392, y0[3], 0.02, 9), false);
+    const sea = new THREE.Mesh(flatRect(3392, 300, 4600, 1000, -0.6, 20), std({ color: '#2b5f7a', roughness: 0.08, metalness: 0.25 }));
+    scene.add(sea);
+    const colors = ['#c92a2a', '#1971c2', '#2f9e44', '#f08c00', '#5f3dc4', '#868e96'];
+    const cm: THREE.Matrix4[] = [];
+    const cc: THREE.Color[] = [];
+    for (let x = 3256; x < 3360; x += 13)
+      for (let z = 660; z < 860; z += 3.2) {
+        if (r() < 0.25) continue;
+        const h = 1 + Math.floor(r() * 3);
+        for (let k = 0; k < h; k++) {
+          cm.push(M(x + 6, 1.3 + k * 2.6, z + 1.3));
+          cc.push(new THREE.Color(colors[Math.floor(r() * colors.length)]));
+        }
+      }
+    const box2 = inst(scene, new THREE.BoxGeometry(12, 2.55, 2.5), std({ roughness: 0.7, metalness: 0.2 }), cm);
+    cc.forEach((col, i) => box2.setColorAt(i, col));
+    const craneMat = std({ color: '#e8590c', roughness: 0.5, metalness: 0.4 });
+    for (const z of [700, 800]) {
+      const g = new THREE.Group();
+      for (const [dx, dz] of [[-6, -8], [-6, 8], [6, -8], [6, 8]]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1, 34, 1), craneMat);
+        leg.position.set(dx, 17, dz);
+        g.add(leg);
+      }
+      const boom = new THREE.Mesh(new THREE.BoxGeometry(70, 2, 3), craneMat);
+      boom.position.set(25, 34, 0);
+      g.add(boom);
+      g.position.set(3386, 0, z);
+      g.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+      scene.add(g);
+    }
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(30, 10, 180), std({ color: '#1d3557', roughness: 0.6 }));
+    hull.position.set(3440, 2, 760);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 14), std({ color: '#f1f3f5', roughness: 0.5 }));
+    bridge.position.set(3440, 14, 680);
+    scene.add(hull, bridge);
+  }
+  {
+    // ぼくじょう
+    const L = lot('x', 520, -1, 2980, 24, 12, 2);
+    addPlace('farm', 'ちば ぼくじょう', 'ぼくじょう', '#5c940d', L);
+    const b: Rect = [2912, 450, 3048, L.far - 1];
+    reserved.push(b);
+    areas.push({ r: b, color: '#b8d99a', label: 'ぼくじょう' });
+    batch.add('park', grassMat, flatRect(b[0], b[1], b[2], b[3], 0.02, 12), false);
+    const barn = boxParts(2940, 0, 470, 22, 8, 14, 4, 8);
+    const red = std({ color: '#b03a2e', roughness: 0.8 });
+    batch.add('barn', red, barn.side);
+    const g = gableGeo(2940, 8, 470, 22, 14, 5, true);
+    batch.add('roof:0', roofTiles[0], g.roof);
+    batch.add('barnEnd', red, g.ends);
+    const silo = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 16, 16), std({ color: '#ced4da', metalness: 0.4, roughness: 0.4 }));
+    silo.position.set(2958, 8, 466);
+    silo.castShadow = true;
+    scene.add(silo);
+    const cow = std({ color: '#f8f9fa', roughness: 0.8 });
+    const cows: THREE.Matrix4[] = [];
+    for (let i = 0; i < 9; i++) cows.push(M(2975 + r() * 60, 0.8, 462 + r() * 25, r() * 6));
+    inst(scene, new THREE.BoxGeometry(0.9, 1.1, 2), cow, cows);
+  }
+  {
+    const L = lot('x', 880, -1, 3140, 22, 14, 2);
+    storeBuilding(L, 'x', -1, 3140, 26, 14, 7, '#e3e8ec', 'ちばの さかなや', '#0b7285');
+    addPlace('sakana', 'ちばの さかなや', 'さかなや', '#0b7285', L);
+  }
+  for (const p of places) p.town = towns.find((t) => p.spot.cx > t.r[0] && p.spot.cx < t.r[2] && p.spot.cz > t.r[1] && p.spot.cz < t.r[3])?.name ?? 'koshigaya';
+
+  // ---------------- 高速道路（外環道） ----------------
+  const strips: Strip[] = [];
+  const tolls: Toll[] = [];
+  const lampPos: THREE.Vector3[] = [];
+  const onGroundRect = (x: number, z: number) => rects.some(([x0, z0, x1, z1]) => x > x0 - 1 && x < x1 + 1 && z > z0 - 1 && z < z1 + 1);
+  const hwy = buildHighway(
+    {
+      scene, batch, glow, roadMat, concrete, steel,
+      addNode: (x, z, yy) => addNode(x, z, yy),
+      addEdge: (a, b, kind, pts, name) => {
+        const p = new Path(pts);
+        const e: REdge = { id: edges.length, a: a.id, b: b.id, axis: 'x', major: true, hw: kind === 'hwy' ? 8.6 : 3, lanes: 2, side: 0, len: p.len, name, kind, pts, oneway: true };
+        edges.push(e);
+        nodes[a.id].edges.push(e.id);
+        nodes[b.id].edges.push(e.id);
+      },
+      onGround: onGroundRect,
+      strips, tolls, lampPos, areas, reserved, tree, house, r,
+    },
+    nodeAt.get('-1340,2500')!,
+    nodeAt.get('2900,640')!,
+    { K1, K2, K3, K4 },
+  );
+  void HY;
+
+  // ---------------- ふつうの 区画を うめる ----------------
+  const fillTown = (T: TownCfg, zoneAt: (x: number, z: number) => 'center' | 'town' | 'city') => {
+    const xh = (x: number) => (T.xmaj.includes(x) ? MAJOR.hw + MAJOR.side : MINOR.hw + MINOR.side);
+    const zh = (z: number) => (T.zmaj.includes(z) ? MAJOR.hw + MAJOR.side : MINOR.hw + MINOR.side);
+    const city = zoneAt(T.XS[0], T.ZS[0]) === 'city';
+    for (let i = 0; i < T.XS.length - 1; i++)
+      for (let j = 0; j < T.ZS.length - 1; j++) {
+        const bx0 = T.XS[i] + xh(T.XS[i]) + 0.5;
+        const bx1 = T.XS[i + 1] - xh(T.XS[i + 1]) - 0.5;
+        const bz0 = T.ZS[j + 1] + zh(T.ZS[j + 1]) + 0.5;
+        const bz1 = T.ZS[j] - zh(T.ZS[j]) - 0.5;
+        blocks.push({ r: [bx0, bz0, bx1, bz1], kind: T.id });
+        const front = (axis: Axis, along0: number, along1: number, sideFix: number, dir: number, face: Face) => {
+          let a = along0 + 2;
+          while (a < along1 - 8) {
+            const wl = 10 + r() * 12;
+            const dep = (city ? 18 : 13) + r() * 9;
+            const b = Math.min(a + wl, along1 - 1);
+            const zone = zoneAt(axis === 'z' ? sideFix : (a + b) / 2, axis === 'z' ? (a + b) / 2 : sideFix);
+            if (b - a > 8 && r() > 0.08) {
+              if (axis === 'z') building(Math.min(sideFix, sideFix + dir * dep), a, Math.max(sideFix, sideFix + dir * dep), b, face, zone);
+              else building(a, Math.min(sideFix, sideFix + dir * dep), b, Math.max(sideFix, sideFix + dir * dep), face, zone);
+            }
+            a = b + 1 + r() * 2;
+          }
+        };
+        front('z', bz0, bz1, bx0, 1, 'x-');
+        front('z', bz0, bz1, bx1, -1, 'x+');
+        front('x', bx0, bx1, bz0, 1, 'z-');
+        front('x', bx0, bx1, bz1, -1, 'z+');
+        for (let x = bx0 + 24; x < bx1 - 26; x += 15)
+          for (let z = bz0 + 24; z < bz1 - 26; z += 16) {
+            const q: Rect = [x, z, x + 13, z + 14];
+            if (!freeRect(q)) continue;
+            const roll = r();
+            if (city) {
+              if (roll < 0.7 && freeRect([x, z, x + 28, z + 30])) {
+                const e = facade('office', officeWalls[Math.floor(r() * 2)]);
+                reserved.push([x, z, x + 28, z + 30]);
+                box(`f:${e.f.map.id}`, e.mat, x + 14, z + 15, 26, (6 + Math.floor(r() * 12)) * 3.5, 28, e.tw, e.th);
+              }
+            } else if (roll < 0.72) {
+              reserved.push(q);
+              house(q[0], q[1], q[2], q[3]);
+            } else if (roll < 0.82 && freeRect([x, z, x + 28, z + 14])) {
+              const e = facade('apart', apartWalls[Math.floor(r() * 3)]);
+              reserved.push([x, z, x + 28, z + 14]);
+              box(`f:${e.f.map.id}`, e.mat, x + 14, z + 7, 26, 9, 12, e.tw, e.th);
+            } else if (roll < 0.9) {
+              reserved.push(q);
+              batch.add('field', std({ color: '#7d6a4d', roughness: 1 }), flatRect(q[0], q[1], q[2], q[3], 0.03, 2), false);
+            } else tree(x + 6, z + 7, 0.9 + r() * 0.4);
+          }
+      }
+  };
+  const isCenter = (x: number, z: number) => Math.hypot(x - RAIL_X, z - STATION_Z) < 280 || Math.abs(x) < 60 || Math.abs(z + 120) < 60;
+  fillTown(TOWNS[0], (x, z) => (isCenter(x, z) ? 'center' : 'town'));
+  fillTown(TOWNS[1], () => 'city');
+  fillTown(TOWNS[2], (x, z) => (Math.abs(x - 3060) < 50 || Math.abs(z - 640) < 50 ? 'center' : 'town'));
 
   // ---------------- 電柱・電線・街灯・街路樹・信号 ----------------
   const poleM: THREE.Matrix4[] = [];
   const armM: THREE.Matrix4[] = [];
   const lampPoleM: THREE.Matrix4[] = [];
   const lampHeadM: THREE.Matrix4[] = [];
-  const lampPos: THREE.Vector3[] = [];
   const wirePts: number[] = [];
   const fenceM: THREE.Matrix4[] = [];
   const driveRects = () => rects;
   const onDrive = (x: number, z: number) => driveRects().some(([x0, z0, x1, z1]) => x > x0 - 0.3 && x < x1 + 0.3 && z > z0 - 0.3 && z < z1 + 0.3);
   for (const e of edges) {
+    if (e.kind !== 'road') continue;
     const A = nodes[e.a];
     const B = nodes[e.b];
     const ca = e.axis === 'z' ? A.z : A.x;
@@ -896,6 +1141,7 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
     if (!n.sig) continue;
     for (const id of n.edges) {
       const e = edges[id];
+      if (e.kind !== 'road') continue;
       const o = other(e, n.id);
       const dx = Math.sign(n.x - o.x);
       const dz = Math.sign(n.z - o.z);
@@ -965,12 +1211,51 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
         if (!a) grid.set(k, (a = []));
         a.push(q);
       }
-  const drivable = (x: number, z: number) => {
+  const groundAt = (x: number, z: number) => {
     const a = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
     if (!a) return false;
     const tol = 0.35;
     return a.some((q) => x >= q[0] - tol && x <= q[2] + tol && z >= q[1] - tol && z <= q[3] + tol);
   };
+  // 高速・ランプの 線を 区分けして おく
+  const sgrid = new Map<string, [number, number][]>();
+  strips.forEach((st, si) => {
+    for (let i = 0; i < st.path.pts.length - 1; i++) {
+      const [ax, az] = st.path.pts[i];
+      const [bx, bz] = st.path.pts[i + 1];
+      const pad = st.hw + 2;
+      for (let cx = Math.floor((Math.min(ax, bx) - pad) / CELL); cx <= Math.floor((Math.max(ax, bx) + pad) / CELL); cx++)
+        for (let cz = Math.floor((Math.min(az, bz) - pad) / CELL); cz <= Math.floor((Math.max(az, bz) + pad) / CELL); cz++) {
+          const k = `${cx},${cz}`;
+          let a = sgrid.get(k);
+          if (!a) sgrid.set(k, (a = []));
+          a.push([si, i]);
+        }
+    }
+  });
+  const surfaceY = (x: number, z: number, cy: number): number | null => {
+    let best: number | null = null;
+    let bd = 3;
+    if (Math.abs(cy) < 3 && groundAt(x, z)) {
+      best = 0;
+      bd = Math.abs(cy);
+    }
+    const cand = sgrid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
+    if (cand)
+      for (const [si, i] of cand) {
+        const st = strips[si];
+        const near = st.path.nearest(x, z, i, i + 1);
+        if (near.d > st.hw + 0.35) continue;
+        const yy = st.y(near.s);
+        const d = Math.abs(yy - cy);
+        if (d < bd) {
+          bd = d;
+          best = yy;
+        }
+      }
+    return best;
+  };
+  const drivable = (x: number, z: number) => surfaceY(x, z, 0) !== null;
 
   // ---------------- 信号の 色 ----------------
   const light = (n: RNode, axis: Axis): Light => {
@@ -1008,5 +1293,5 @@ export function buildWorld(scene: THREE.Scene, aniso: number): World {
 
   // さいしょは センターの まえ
   const start = { x: 70, z: 300, yaw: 0 };
-  return { nodes, edges, places, depot, start, drivable, light, stopOffset, update, setNight, lampPos, bounds, blocks, rail, lake, train, areas };
+  return { nodes, edges, places, depot, start, drivable, surfaceY, hwy, tolls, towns, light, stopOffset, update, setNight, lampPos, bounds, blocks, rail, lake, train, areas };
 }

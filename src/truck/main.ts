@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Sound } from './audio';
 import { findRoute, guide, MapView, nearestEdge, type Route } from './navi';
-import { Traffic, type Obstacle } from './traffic';
+import { HwyTraffic, Traffic, type Obstacle } from './traffic';
 import { carLights, carMesh, freeze, makeTruck, TRUCK } from './vehicles';
-import { buildWorld, type Axis, type Place, type RNode } from './world';
+import { buildWorld, TOWN_NAMES, type Axis, type Place, type RNode } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = $('view');
@@ -25,7 +25,7 @@ const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#c6d4e0', 150, 900);
 const sky = new Sky();
-sky.scale.setScalar(4000);
+sky.scale.setScalar(9000);
 scene.add(sky);
 const hemi = new THREE.HemisphereLight('#dbe8ff', '#5a5446', 0.45);
 scene.add(hemi);
@@ -53,6 +53,8 @@ for (const k of [0, 3]) {
   scene.add(freeze(t.group));
 }
 const traffic = new Traffic(scene, world, 30, world.start.x, world.start.z);
+const hwyTraffic = new HwyTraffic(scene, world.hwy, 16);
+truck.group.rotation.order = 'YXZ';
 const police = carMesh('police', '#fff');
 police.visible = false;
 scene.add(police);
@@ -185,21 +187,27 @@ function applyTime(i: number): void {
 
 // ---------------- トラックの 状態 ----------------
 type Gear = 'P' | 'R' | 'D';
-const T = { x: world.start.x, z: world.start.z, yaw: world.start.yaw, v: 0, gear: 'P' as Gear, wheelDeg: 0, acc: false, brk: false, blink: null as null | 'L' | 'R', blinkT: 0, blinkYaw: 0, shake: 0, odo: 12873.4 };
+const T = { x: world.start.x, z: world.start.z, y: 0, pitch: 0, yaw: world.start.yaw, v: 0, gear: 'P' as Gear, wheelDeg: 0, acc: false, brk: false, blink: null as null | 'L' | 'R', blinkT: 0, blinkYaw: 0, shake: 0, odo: 12873.4 };
 const keys: Record<string, boolean> = {};
 let camMode = 0; // 0 運転席 1 うしろから
 const sound = new Sound();
 let started = false;
 
-function footprintOk(x: number, z: number, yaw: number): boolean {
+// 走れるか しらべて、走れるなら 前と うしろの 高さを かえす
+function footprint(x: number, z: number, yaw: number): { yf: number; yr: number } | null {
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
+  let yf = 0;
+  let yr = 0;
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0]]) {
     const lx = sx * TRUCK.halfW;
     const lz = sz * TRUCK.halfL;
-    if (!world.drivable(x + lx * c + lz * s, z - lx * s + lz * c)) return false;
+    const yy = world.surfaceY(x + lx * c + lz * s, z - lx * s + lz * c, T.y + (sz < 0 ? Math.sin(T.pitch) : sz > 0 ? -Math.sin(T.pitch) : 0) * TRUCK.halfL);
+    if (yy === null) return null;
+    if (sz < 0) yf += yy / 2;
+    if (sz > 0) yr += yy / 2;
   }
-  return true;
+  return { yf, yr };
 }
 // トラックの 四すみ
 function corners(): [number, number][] {
@@ -210,9 +218,10 @@ function corners(): [number, number][] {
 
 // ---------------- 信号を まもれたか ----------------
 function signalAhead(): { node: RNode; axis: Axis; dist: number } | null {
-  const ne = nearestEdge(world, T.x, T.z);
+  if (T.y > 2) return null;
+  const ne = nearestEdge(world, T.x, T.z, T.y);
   const e = ne.e;
-  if (ne.d > e.hw + 1) return null;
+  if (e.kind !== 'road' || ne.d > e.hw + 1) return null;
   const A = world.nodes[e.a];
   const B = world.nodes[e.b];
   const fx = -Math.sin(T.yaw);
@@ -270,7 +279,7 @@ function updatePolice(dt: number): void {
   const b = trail[i1];
   if (!a || !b) return;
   const k = P.idx - i0;
-  police.position.set(a.x + (b.x - a.x) * k, 0, a.z + (b.z - a.z) * k);
+  police.position.set(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
   const c = trail[Math.min(last, i0 + 4)];
   if (c && (c.x !== a.x || c.z !== a.z)) police.rotation.y = Math.atan2(-(c.x - a.x), -(c.z - a.z));
 }
@@ -502,16 +511,25 @@ const CARGO: Record<string, string> = {
   school: 'きゅうしょくの ぎゅうにゅう',
   house: 'たっきゅうびんの にもつ',
   park: 'ボールと なわとび',
+  tower: 'タワーの おみやげの はこ',
+  eki: 'えきべんの はこ',
+  depa: 'ふくと おもちゃ',
+  ichiba: 'れいとうの さかな',
+  port: 'がいこくへ おくる にもつ',
+  farm: 'うしの えさ',
+  sakana: 'こおりと はこ',
 };
 const job = { phase: 'pick' as 'pick' | 'load' | 'deliver' | 'free', place: null as Place | null, dock: null as Place | null, signalOk: true, bumps: 0 };
 let navTarget: Place | null = null;
 let route: Route | null = null;
 
 function openJobs(): void {
-  const list = [...world.places].sort(() => Math.random() - 0.5).slice(0, 3);
+  const sh = [...world.places].sort(() => Math.random() - 0.5);
+  const far = sh.find((p) => p.town !== 'koshigaya');
+  const list = [...(far ? [far] : []), ...sh.filter((p) => p !== far)].slice(0, 3).sort(() => Math.random() - 0.5);
   const el = $('jobs');
   el.innerHTML = `<div class="jcard"><h2>おしごと を えらんでね</h2><div class="jlist">${list
-    .map((p) => `<button class="job" data-id="${p.id}" style="--c:${p.color}"><b>${p.name}</b><span>${CARGO[p.id] ?? 'にもつ'}</span><em>${save.stamps[p.id] ? `ハンコ ${save.stamps[p.id].n}こ` : 'はじめて'}</em></button>`)
+    .map((p) => `<button class="job" data-id="${p.id}" style="--c:${p.color}"><b><i>${TOWN_NAMES[p.town ?? 'koshigaya']}</i>${p.name}</b><span>${CARGO[p.id] ?? 'にもつ'}${p.town !== 'koshigaya' ? '（高速道路で 行こう）' : ''}</span><em>${save.stamps[p.id] ? `ハンコ ${save.stamps[p.id].n}こ` : 'はじめて'}</em></button>`)
     .join('')}</div><button class="jfree">じゆうに はしる</button></div>`;
   el.hidden = false;
   el.querySelectorAll<HTMLButtonElement>('.job').forEach((b) =>
@@ -540,7 +558,7 @@ function takeJob(p: Place): void {
 function setTarget(p: Place | null): void {
   navTarget = p;
   map.target = p;
-  route = p ? findRoute(world, T.x, T.z, T.yaw, Math.abs(T.v), p) : null;
+  route = p ? findRoute(world, T.x, T.z, T.yaw, Math.abs(T.v), p, T.y) : null;
 }
 // とまった ところを しらべる
 function inSpot(p: Place): { ok: boolean; back: boolean } {
@@ -635,17 +653,17 @@ function updateNavi(dt: number): void {
   routeT -= dt;
   if (navTarget && routeT <= 0) {
     routeT = 0.8;
-    route = findRoute(world, T.x, T.z, T.yaw, Math.abs(T.v), navTarget);
+    route = findRoute(world, T.x, T.z, T.yaw, Math.abs(T.v), navTarget, T.y);
   }
   if (!navTarget || !route) {
     banner.style.display = 'none';
     return;
   }
-  const ne = nearestEdge(world, T.x, T.z);
+  const ne = nearestEdge(world, T.x, T.z, T.y);
   const g = guide(route, T.x, T.z, T.yaw, ne.d < ne.e.hw + 0.8);
   (banner.querySelector('.arr') as HTMLElement).textContent = g.arrow;
   $('bnText').textContent = g.text;
-  $('bnDist').textContent = g.dist !== null ? `あと ${g.dist < 30 ? Math.max(5, Math.round(g.dist / 5) * 5) : Math.round(g.dist / 10) * 10}m` : navTarget.kana;
+  $('bnDist').textContent = g.dist !== null ? `あと ${g.dist >= 1000 ? `${(g.dist / 1000).toFixed(1)}km` : `${g.dist < 30 ? Math.max(5, Math.round(g.dist / 5) * 5) : Math.round(g.dist / 10) * 10}m`}` : navTarget.kana;
   banner.style.display = 'flex';
   const key = `${g.arrow}${route.pts.length}`;
   if ((g.arrow === '→' || g.arrow === '←' || g.arrow === '★') && g.dist !== null && g.dist < 80 && lastPon !== key) {
@@ -655,6 +673,33 @@ function updateNavi(dt: number): void {
   if (map.open) {
     map.truck = { x: T.x, z: T.z, yaw: T.yaw };
     map.route = route;
+  }
+}
+
+// ---------------- 高速道路・料金所 ----------------
+let onHwy = false;
+let tollCool = 0;
+function updateHighway(dt: number): void {
+  tollCool -= dt;
+  for (const t of world.tolls) {
+    const d = Math.hypot(t.x - T.x, t.z - T.z);
+    const want = d < 32 && T.y < 4 ? 1 : 0;
+    t.open += (want - t.open) * Math.min(1, dt * 4);
+    t.bar.rotation.z = -t.open * 1.45;
+    if (d < 5.5 && tollCool <= 0) {
+      tollCool = 4;
+      sound.tick(true);
+      sound.good();
+      const fast = Math.abs(T.v) * 3.6 > 30;
+      toast(`ETC ピッ！<small>${t.name}${fast ? '。ETC は ゆっくり（20km/h）で とおろう' : ''}</small>`, 2.4);
+    }
+  }
+  if (!onHwy && T.y > 9) {
+    onHwy = true;
+    toast('高速道路に 入ったよ！<small>ひだりの 車線を 走ろう。速さは 80km/h まで</small>', 3);
+  } else if (onHwy && T.y < 0.5) {
+    onHwy = false;
+    toast('高速道路を おりたよ<small>下の道では 信号に 気を つけてね</small>', 2.5);
   }
 }
 
@@ -695,12 +740,17 @@ function step(dt: number): void {
   const nyaw = T.yaw - (T.v / TRUCK.wheelBase) * Math.tan(delta) * dt;
   const nx = T.x - Math.sin(nyaw) * T.v * dt;
   const nz = T.z - Math.cos(nyaw) * T.v * dt;
-  const pHit = police.visible && Math.hypot(police.position.x - nx, police.position.z - nz) < 4;
+  const pHit = police.visible && Math.hypot(police.position.x - nx, police.position.z - nz) < 4 && Math.abs(police.position.y - T.y) < 3;
   bumpCool -= dt;
-  if (footprintOk(nx, nz, nyaw) && !traffic.hits(nx, nz, nyaw) && !pHit) {
+  const fp = footprint(nx, nz, nyaw);
+  const carHit = (x: number, z: number, yy: number) => traffic.hits(x, z, yy === T.y ? T.yaw : nyaw, T.y) || hwyTraffic.hits(x, z, yy === T.y ? T.yaw : nyaw, T.y);
+  // いま すでに 車と かさなって いる ときは、はなれる うごきを ゆるす
+  if (fp && (!carHit(nx, nz, 1) || carHit(T.x, T.z, T.y)) && !pHit) {
     T.x = nx;
     T.z = nz;
     T.yaw = nyaw;
+    T.y = (fp.yf + fp.yr) / 2;
+    T.pitch = Math.atan2(fp.yf - fp.yr, TRUCK.halfL * 2);
     T.odo += (Math.abs(T.v) * dt) / 1000;
   } else {
     if (Math.abs(T.v) > 1 && bumpCool <= 0) {
@@ -712,8 +762,11 @@ function step(dt: number): void {
     }
     T.v *= -0.12;
   }
-  truck.group.position.set(T.x, 0, T.z);
-  truck.group.rotation.y = T.yaw;
+  truck.group.position.set(T.x, T.y, T.z);
+  truck.group.rotation.set(T.pitch, T.yaw, 0);
+  // 坂道： のぼりは おそく、くだりは はやく
+  T.v -= Math.sin(T.pitch) * 9.8 * 0.35 * dt;
+  updateHighway(dt);
   truck.brakeMat.emissiveIntensity = brk ? 3 : lights ? 0.9 : 0.2;
 
   // ウインカー
@@ -753,7 +806,7 @@ function step(dt: number): void {
 
   const last = trail[trail.length - 1];
   if (!last || Math.hypot(last.x - T.x, last.z - T.z) > 0.6) {
-    trail.push(new THREE.Vector3(T.x, 0, T.z));
+    trail.push(new THREE.Vector3(T.x, T.y, T.z));
     if (trail.length > 500) {
       trail.shift();
       P.idx = Math.max(0, P.idx - 1);
@@ -840,9 +893,10 @@ renderer.setAnimationLoop(() => {
   world.update(time);
   if (started) step(dt);
   else updateCluster(dt, false);
-  const obs: Obstacle[] = [-2.5, 0, 2.5].map((o) => ({ x: T.x - Math.sin(T.yaw) * o, z: T.z - Math.cos(T.yaw) * o }));
+  const obs: Obstacle[] = T.y < 3 ? [-2.5, 0, 2.5].map((o) => ({ x: T.x - Math.sin(T.yaw) * o, z: T.z - Math.cos(T.yaw) * o })) : [];
   if (police.visible) obs.push({ x: police.position.x, z: police.position.z });
   traffic.update(dt, time, obs, T.x, T.z);
+  hwyTraffic.update(dt, T.x, T.z, T.y);
   updateCameras(dt, time);
   updateStreetLights(dt);
   if (map.open && frame % 6 === 0) map.draw();
@@ -852,6 +906,7 @@ renderer.setAnimationLoop(() => {
     writeSave();
   }
 
+  sky.position.copy(cam.position);
   renderer.info.reset();
   renderer.shadowMap.needsUpdate = true;
   renderer.setRenderTarget(null);
@@ -910,4 +965,4 @@ go.addEventListener('click', () => {
   openJobs();
 });
 window.addEventListener('pagehide', writeSave);
-Object.assign(window, { renderer, scene, T, world, applyTime, setGear, takeJob, job, checkParked, setTarget });
+Object.assign(window, { renderer, scene, T, world, hwyTraffic, applyTime, setGear, takeJob, job, checkParked, setTarget });

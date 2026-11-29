@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CAR_LEN, carMesh } from './vehicles';
 import { LANE, type REdge, type RNode, type World } from './world';
+import { LANE_V, type Hwy } from './hwy';
 import { rng } from './tex';
 
 type Kind = 'sedan' | 'kei' | 'van';
@@ -74,8 +75,15 @@ export class Traffic {
 
   private spawn(c: Car, px: number, pz: number, dmin: number, dmax: number): void {
     const W = this.w;
+    const near = W.edges.filter((e) => {
+      if (e.kind !== 'road') return false;
+      const A = W.nodes[e.a];
+      const B = W.nodes[e.b];
+      return Math.hypot((A.x + B.x) / 2 - px, (A.z + B.z) / 2 - pz) < dmax + e.len / 2;
+    });
+    if (!near.length) return;
     for (let tries = 0; tries < 60; tries++) {
-      const e = W.edges[Math.floor(this.r() * W.edges.length)];
+      const e = near[Math.floor(this.r() * near.length)];
       const fwd = this.r() < 0.5;
       const from = W.nodes[fwd ? e.a : e.b];
       const to = W.nodes[fwd ? e.b : e.a];
@@ -101,7 +109,7 @@ export class Traffic {
     const W = this.w;
     const n = c.to;
     const [dx, dz] = this.dir(c);
-    let cand = n.edges.map((id) => W.edges[id]).filter((e) => e.id !== c.e.id);
+    let cand = n.edges.map((id) => W.edges[id]).filter((e) => e.id !== c.e.id && e.kind === 'road');
     if (!cand.length) cand = [c.e];
     const straight = cand.find((e) => {
       const o = W.nodes[e.a === n.id ? e.b : e.a];
@@ -205,11 +213,18 @@ export class Traffic {
   }
 
   // トラック（向きの ある 長方形）と ぶつかるか
-  hits(x: number, z: number, yaw: number): boolean {
-    const tf = [-Math.sin(yaw), -Math.cos(yaw)];
+  hits(x: number, z: number, yaw: number, y = 0): boolean {
+    if (y > 3) return false;
+    return obbHit(x, z, yaw, this.cars);
+  }
+}
+
+// トラック（向きの ある 長方形）と 車が ぶつかるか
+export function obbHit(x: number, z: number, yaw: number, cars: { x: number; z: number; fx: number; fz: number; len: number }[]): boolean {
+  const tf = [-Math.sin(yaw), -Math.cos(yaw)];
     const tr = [Math.cos(yaw), -Math.sin(yaw)];
     const th = [1.02, 3.15];
-    for (const c of this.cars) {
+    for (const c of cars) {
       const dx = c.x - x;
       const dz = c.z - z;
       if (dx * dx + dz * dz > 64) continue;
@@ -230,5 +245,83 @@ export class Traffic {
       if (!sep) return true;
     }
     return false;
+}
+
+// ---------------- 高速道路の 車 ----------------
+interface HCar {
+  mesh: THREE.Group;
+  s: number;
+  dir: 1 | -1;
+  lane: number;
+  v: number;
+  vmax: number;
+  len: number;
+  x: number;
+  z: number;
+  y: number;
+  fx: number;
+  fz: number;
+}
+export class HwyTraffic {
+  cars: HCar[] = [];
+  private r = rng(17);
+  constructor(scene: THREE.Scene, private h: Hwy, count: number) {
+    for (let i = 0; i < count; i++) {
+      const kind: Kind = this.r() < 0.15 ? 'kei' : this.r() < 0.35 ? 'van' : 'sedan';
+      const mesh = carMesh(kind, COLORS[Math.floor(this.r() * COLORS.length)]);
+      scene.add(mesh);
+      const c: HCar = { mesh, s: 0, dir: 1, lane: 0, v: 22, vmax: 22, len: CAR_LEN[kind], x: 0, z: 0, y: 0, fx: 0, fz: 0 };
+      this.spawn(c, 1200 + this.r() * 2000, 0, 900);
+      this.cars.push(c);
+    }
+  }
+  private spawn(c: HCar, ps: number, dmin: number, dmax: number) {
+    for (let k = 0; k < 30; k++) {
+      const s = ps + (this.r() < 0.5 ? -1 : 1) * (dmin + this.r() * (dmax - dmin));
+      if (s < 380 || s > this.h.len - 380) continue;
+      const dir: 1 | -1 = this.r() < 0.5 ? 1 : -1;
+      const lane = this.r() < 0.65 ? 1 : 0;
+      if (this.cars.some((o) => o !== c && o.dir === dir && o.lane === lane && Math.abs(o.s - s) < 40)) continue;
+      Object.assign(c, { s, dir, lane, vmax: (lane === 0 ? 25 : 21) + this.r() * 4 });
+      c.v = c.vmax;
+      return;
+    }
+  }
+  update(dt: number, tx: number, tz: number, ty: number): void {
+    const P = this.h.path;
+    const pn = P.nearest(tx, tz);
+    const ps = pn.s;
+    const onHwy = ty > 5;
+    for (const c of this.cars) {
+      if (Math.abs(c.s - ps) > 900 || c.s < 360 || c.s > this.h.len - 360) this.spawn(c, ps, 450, 850);
+      let gap = 1e9;
+      for (const o of this.cars) {
+        if (o === c || o.dir !== c.dir || o.lane !== c.lane) continue;
+        const d = (o.s - c.s) * c.dir - (o.len + c.len) / 2;
+        if (d > -1 && d < gap) gap = d;
+      }
+      if (onHwy) {
+        const v = c.dir * LANE_V[c.lane];
+        const d = (ps - c.s) * c.dir - c.len / 2 - 3.4;
+        if (Math.abs(pn.v - v) < 2.6 && d > -2 && d < gap) gap = d;
+      }
+      const want = Math.min(c.vmax, Math.sqrt(Math.max(0, 2 * 3.5 * (gap - 4))));
+      c.v += Math.max(-7 * dt, Math.min(2 * dt, want - c.v));
+      c.v = Math.max(0, c.v);
+      c.s += c.v * c.dir * dt;
+      const a = P.at(c.s);
+      const [x, z] = P.off(c.s, c.dir * LANE_V[c.lane]);
+      c.x = x;
+      c.z = z;
+      c.y = this.h.y(c.s);
+      c.fx = a.dx * c.dir;
+      c.fz = a.dz * c.dir;
+      c.mesh.position.set(x, c.y, z);
+      c.mesh.rotation.y = Math.atan2(-c.fx, -c.fz);
+    }
+  }
+  hits(x: number, z: number, yaw: number, y: number): boolean {
+    if (y < 5) return false;
+    return obbHit(x, z, yaw, this.cars);
   }
 }
