@@ -123,11 +123,12 @@ function layout(): void {
   oCam.right = W;
   oCam.bottom = -H;
   oCam.updateProjectionMatrix();
-  const mw = THREE.MathUtils.clamp(W * 0.2, 66, 130);
+  // サイドミラー： 小さめで 景色の 下の すみ（前の 道を かくさない）
+  const mw = THREE.MathUtils.clamp(W * 0.14, 50, 92);
   const mh = mw * 1.3;
-  const my = Math.min(H * 0.7 - mh * 0.5, H - mh - 14);
-  place(elL, qL, { x: 10, y: my, w: mw, h: mh }, rtL, mirL);
-  place(elR, qR, { x: W - 10 - mw, y: my, w: mw, h: mh }, rtR, mirR);
+  const my = H - mh - 10;
+  place(elL, qL, { x: 8, y: my, w: mw, h: mh }, rtL, mirL);
+  place(elR, qR, { x: W - 8 - mw, y: my, w: mw, h: mh }, rtR, mirR);
   const bw = Math.min(W * 0.52, 340);
   const bh = bw * 0.62;
   place(elB, qB, { x: (W - bw) / 2, y: H - bh - 10, w: bw, h: bh }, rtB, rearCam);
@@ -135,6 +136,10 @@ function layout(): void {
   const cw = THREE.MathUtils.clamp(W * 0.42, 150, 300);
   const ch = cw / 3.4;
   place(elC, qC, { x: (W - cw) / 2, y: 10, w: cw, h: ch }, rtC, mirC);
+  // ボタンは デジタルミラーの 左右に おさめる
+  const side = `${Math.max(90, (W - cw) / 2 - 14)}px`;
+  $('tbL').style.width = side;
+  $('tbR').style.width = side;
   $('banner').style.top = `${10 + ch + 14}px`;
   if (map.open) map.show();
 }
@@ -148,6 +153,12 @@ const TIMES = [
   { name: '夜の雨', el: -14, az: -2.4, sunC: '#8aa4d6', sunI: 0.1, hemi: 0.06, env: 0.05, exp: 0.62, fog: '#0b0f17', fn: 20, ff: 260, night: 1, turb: 2, ray: 0.6, rain: 1 },
 ];
 let raining = 0;
+const TIME_ICON = ['☀️', '☔', '🌇', '🌙', '🌧️'];
+function setBtn(id: string, icon: string, label: string): void {
+  const b = $(id);
+  b.querySelector('b')!.textContent = icon;
+  b.querySelector('small')!.textContent = label;
+}
 let timeIdx = 0;
 let lights = false;
 const sunDir = new THREE.Vector3();
@@ -197,7 +208,7 @@ function applyTime(i: number): void {
   lights = t.night > 0.5 || t.rain > 0;
   truck.headLight.intensity = t.night > 0.9 ? 320 : lights ? 160 : 0;
   carLights.set(lights);
-  $('bTime').textContent = t.name;
+  setBtn('bTime', TIME_ICON[i], t.name);
 }
 
 // ---------------- 雨 ----------------
@@ -555,13 +566,13 @@ $('wL').addEventListener('click', () => setBlink('L'));
 $('wR').addEventListener('click', () => setBlink('R'));
 $('bView').addEventListener('click', () => {
   camMode = 1 - camMode;
-  $('bView').textContent = camMode === 0 ? 'うしろから' : '運転席';
+  setBtn('bView', camMode === 0 ? '🎥' : '🚚', camMode === 0 ? 'してん' : 'うんてん');
   layout();
 });
 $('bTime').addEventListener('click', () => applyTime((timeIdx + 1) % TIMES.length));
 $('bSnd').addEventListener('click', () => {
   sound.setMuted(!sound.muted);
-  $('bSnd').textContent = sound.muted ? '音 OFF' : '音 ON';
+  setBtn('bSnd', sound.muted ? '🔇' : '🔊', sound.muted ? 'けした' : 'おと');
 });
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
