@@ -9,10 +9,10 @@ export const PARTY_MAX = 6;
 export type ItemId = 'bin' | 'iibin' | 'kizu' | 'sugoikizu' | 'dokukeshi' | 'wazakusuri';
 export const ITEMS: Record<ItemId, { name: string; price: number; desc: string; unlock: number }> = {
   bin: { name: 'ビン', price: 30, desc: '{生|い}き{物|もの}を つかまえる', unlock: 0 },
-  kizu: { name: 'キズぐすり', price: 40, desc: 'HPを 40% かいふく', unlock: 0 },
+  kizu: { name: 'キズぐすり', price: 40, desc: 'HPを たくさん かいふく', unlock: 0 },
   dokukeshi: { name: 'どくけし', price: 30, desc: '{自分|じぶん}の {毒|どく}を すべて けす', unlock: 0 },
   wazakusuri: { name: 'わざのくすり', price: 60, desc: '1ぴきの わざの {回数|かいすう}を ぜんぶ もどす', unlock: 0 },
-  iibin: { name: 'いいビン', price: 100, desc: 'つかまえやすさ 1.5ばい', unlock: 1 },
+  iibin: { name: 'いいビン', price: 100, desc: 'ふつうの ビンより つかまえやすい', unlock: 1 },
   sugoikizu: { name: 'すごいキズぐすり', price: 150, desc: 'HPを ぜんぶ かいふく', unlock: 2 },
 };
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];

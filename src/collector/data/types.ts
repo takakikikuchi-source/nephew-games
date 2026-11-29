@@ -52,7 +52,7 @@ export const POISON_NAMES: Record<PoisonKind, string> = {
 };
 export const POISON_DESC: Record<PoisonKind, string> = {
   shibire: '4{回|かい}に1{回|かい}、{相手|あいて}は つぎの ターン うごけない',
-  chi: 'たまった{毒|どく}の ダメージが 1.5ばい',
+  chi: 'たまった{毒|どく}の ダメージが おおきい',
   itami: '{相手|あいて}の こうげきが さがる（2{回|かい}まで）',
-  kowashi: 'きばくの いりょくが 1.3ばい',
+  kowashi: 'きばくが すこし つよくなる',
 };

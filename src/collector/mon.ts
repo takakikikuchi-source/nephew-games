@@ -9,15 +9,15 @@ export const STAT_NAMES: Record<StatKey, string> = { hp: 'HP', atk: 'こうげ�
 // わざごとの アップグレード（わざポイントが たまると 3まいから 1まい）
 export type UpId = 'pow' | 'det' | 'psn' | 'acc' | 'crit' | 'pp' | 'save' | 'fast' | 'sta' | 'long';
 export const UPGRADES: Record<UpId, { name: string; desc: string; for: (m: MoveDef) => boolean }> = {
-  pow: { name: 'いりょくアップ', desc: 'いりょく +15%', for: (m) => m.kind === 'atk' || m.kind === 'psn' },
-  det: { name: 'きばくアップ', desc: 'いりょく +20%', for: (m) => m.kind === 'det' },
+  pow: { name: 'いりょくアップ', desc: 'いりょくが すこし あがる', for: (m) => m.kind === 'atk' || m.kind === 'psn' },
+  det: { name: 'きばくアップ', desc: 'ばくはつが すこし つよくなる', for: (m) => m.kind === 'det' },
   psn: { name: 'どくアップ', desc: 'たまる{毒|どく} +1', for: (m) => m.kind === 'psn' },
-  acc: { name: 'ねらいうち', desc: 'めいちゅう +5%', for: (m) => m.kind !== 'sta' && (m.acc ?? 100) < 100 },
-  crit: { name: 'きゅうしょ', desc: 'きゅうしょ（ダメージ2ばい）に {当|あ}たる かくりつ +8%', for: (m) => m.kind === 'atk' },
+  acc: { name: 'ねらいうち', desc: 'あたりやすくなる', for: (m) => m.kind !== 'sta' && (m.acc ?? 100) < 100 },
+  crit: { name: 'きゅうしょ', desc: 'きゅうしょ（とても いたい ところ）に {当|あ}たりやすくなる', for: (m) => m.kind === 'atk' },
   pp: { name: 'たくさん つかえる', desc: 'つかえる{回数|かいすう} +3', for: (m) => m.pp > 0 },
-  save: { name: 'とっておき', desc: '4{回|かい}に1{回|かい}、つかっても {回数|かいすう}が へらない', for: (m) => m.pp > 0 },
-  fast: { name: 'はやわざ', desc: '4{回|かい}に1{回|かい}、かならず {先|さき}に うごく', for: (m) => (m.kind === 'atk' || m.kind === 'psn') && !m.prio },
-  sta: { name: 'へんかアップ', desc: '{回復|かいふく}・まもり・よわらせる こうか +30%', for: (m) => m.kind === 'sta' },
+  save: { name: 'とっておき', desc: 'ときどき、つかっても {回数|かいすう}が へらない', for: (m) => m.pp > 0 },
+  fast: { name: 'はやわざ', desc: 'ときどき、かならず {先|さき}に うごく', for: (m) => (m.kind === 'atk' || m.kind === 'psn') && !m.prio },
+  sta: { name: 'へんかアップ', desc: '{回復|かいふく}・まもり・よわらせる こうかが つよくなる', for: (m) => m.kind === 'sta' },
   long: { name: 'ながもち', desc: 'つづく ターン +1', for: (m) => !!(m.guard || m.regen || m.rally || m.evadeTurns || m.critUp || m.contact) },
 };
 export const UP_IDS = Object.keys(UPGRADES) as UpId[];

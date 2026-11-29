@@ -46,18 +46,18 @@ export interface MoveDef {
 const A = (id: string, name: string, type: MoveType, power: number, acc: number, pp: number, desc = '', more: Partial<MoveDef> = {}): MoveDef => ({ id, name, type, kind: 'atk', power, acc, pp, desc, ...more });
 const P = (id: string, name: string, type: MoveType, power: number, acc: number, pp: number, stacks: number, desc: string, more: Partial<MoveDef> = {}): MoveDef => ({ id, name, type, kind: 'psn', power, acc, pp, stacks, desc, ...more });
 const S = (id: string, name: string, type: MoveType, pp: number, desc: string, more: Partial<MoveDef> = {}): MoveDef => ({ id, name, type, kind: 'sta', pp, desc, ...more });
-const D = (id: string, name: string, type: MoveType): MoveDef => ({ id, name, type, kind: 'det', power: 15, acc: 100, pp: 10, desc: 'たまった{毒|どく}を {一気|いっき}に ばくはつ（いりょく15＋{毒|どく}×18）' });
+const D = (id: string, name: string, type: MoveType): MoveDef => ({ id, name, type, kind: 'det', power: 15, acc: 100, pp: 10, desc: 'たまった{毒|どく}を {一気|いっき}に ばくはつ（たまった {毒|どく}が おおいほど つよい）' });
 
 const LIST: MoveDef[] = [
   // ---- タイプなし ----
   A('taiatari', 'たいあたり', 'none', 35, 100, 0, 'わざが ぜんぶ なくなったときの わざ', { struggle: true }),
   A('fuiuchi', 'ふいうち', 'none', 30, 100, 20, 'かならず {先|さき}に うごく', { prio: true }),
-  S('gedoku', 'げどく', 'none', 15, '{自分|じぶん}の {毒|どく}を けし、HPを 15% かいふく', { cure: true, heal: 0.15 }),
+  S('gedoku', 'げどく', 'none', 15, '{自分|じぶん}の {毒|どく}を けし、HPを すこし かいふく', { cure: true, heal: 0.15 }),
   S('kakureru', 'かくれる', 'none', 10, 'つぎの こうげきを 1{回|かい} よける', { evade: true }),
-  S('tame', 'ちからをためる', 'none', 10, 'つぎの こうげきが 2ばい', { next: 'double' }),
+  S('tame', 'ちからをためる', 'none', 10, 'つぎの こうげきが とても つよくなる', { next: 'double' }),
   S('niramu', 'にらむ', 'none', 20, '{相手|あいて}の こうげきを さげる', { acc: 100, foe: { atk: -1 } }),
   S('marukunaru', 'まるくなる', 'none', 20, '{自分|じぶん}の ぼうぎょを あげる', { self: { def: 1 } }),
-  S('kiaidame', 'きあいだめ', 'none', 15, '3ターン、きゅうしょ（2ばい）に {当|あ}たりやすい', { critUp: 3 }),
+  S('kiaidame', 'きあいだめ', 'none', 15, '3ターン、きゅうしょ（とても いたい ところ）に {当|あ}たりやすい', { critUp: 3 }),
   S('nemuru', 'ねむる', 'none', 5, 'HPが ぜんぶ もどるが、2ターン ねむって うごけない', { sleep: true }),
 
   // ---- 爬虫類 ----
@@ -73,8 +73,8 @@ const LIST: MoveDef[] = [
   P('nagaikiba', 'ながいキバ', 'rep', 40, 90, 10, 2, '{毒|どく}+2'),
   P('moudokukiba', 'もうどくのキバ', 'rep', 25, 90, 5, 4, '{毒|どく}+4'),
   S('moyou', 'もようでおどす', 'rep', 20, '{相手|あいて}の こうげきを さげる', { acc: 100, foe: { atk: -1 } }),
-  S('dappi', 'だっぴ', 'rep', 5, 'HPを 30% かいふくし、{毒|どく}を けす', { heal: 0.3, cure: true }),
-  S('pit', 'ピットでねらう', 'rep', 15, 'つぎの こうげきが かならず {当|あ}たり、1.5ばい', { next: 'sure15', special: true }),
+  S('dappi', 'だっぴ', 'rep', 5, 'HPを たくさん かいふくし、{毒|どく}を けす', { heal: 0.3, cure: true }),
+  S('pit', 'ピットでねらう', 'rep', 15, 'つぎの こうげきが かならず {当|あ}たり、つよくなる', { next: 'sure15', special: true }),
   S('hood', 'フードをひろげる', 'rep', 10, '{相手|あいて}の こうげきを おおきく さげる', { acc: 100, foe: { atk: -2 }, special: true }),
   S('garagara', 'ガラガラならす', 'rep', 15, '{相手|あいて}の こうげきを さげ、{自分|じぶん}の はやさを あげる', { acc: 100, foe: { atk: -1 }, self: { spd: 1 }, special: true }),
   D('crash', 'どくがクラッシュ', 'rep'),
@@ -91,15 +91,15 @@ const LIST: MoveDef[] = [
   S('nakigoe', 'なきごえ', 'amp', 20, '{相手|あいて}の はやさを さげる', { acc: 100, foe: { spd: -1 } }),
   S('doro', 'どろをかける', 'amp', 15, '{相手|あいて}の めいちゅうを さげる', { acc: 100, foe: { acc: -1 } }),
   S('kakuremino', 'かくれみの', 'amp', 10, '2ターン、こうげきを よけやすい', { evadeTurns: 2 }),
-  S('nebaneba', 'ねばねばのひふ', 'amp', 10, '3ターン、うけるダメージが 3わり へる', { guard: { pct: 0.3, turns: 3 } }),
-  S('saisei', 'さいせいする', 'amp', 5, '3ターン、まいターン HPを 10% かいふく', { regen: { pct: 0.1, turns: 3 } }),
+  S('nebaneba', 'ねばねばのひふ', 'amp', 10, '3ターン、うけるダメージが へる', { guard: { pct: 0.3, turns: 3 } }),
+  S('saisei', 'さいせいする', 'amp', 5, '3ターン、まいターン HPが すこし もどる', { regen: { pct: 0.1, turns: 3 } }),
   D('burst', 'どくせんバースト', 'amp'),
 
   // ---- 昆虫 ----
   A('surudoiago', 'するどいアゴ', 'ins', 50, 100, 25),
   A('hanekaze', 'はねかぜ', 'ins', 40, 100, 25),
   A('kamikudaku', 'かみくだく', 'ins', 65, 95, 10),
-  A('kumogari', 'クモがり', 'ins', 50, 100, 15, 'クモ・サソリに 2ばい', { vs: { type: 'spi', mult: 2 } }),
+  A('kumogari', 'クモがり', 'ins', 50, 100, 15, 'クモ・サソリに とても よく きく', { vs: { type: 'spi', mult: 2 } }),
   A('renzokusashi', 'れんぞくさし', 'ins', 18, 95, 10, '2〜4{回|かい} {当|あ}たる', { hits: [2, 4] }),
   A('arinogyouretsu', 'ありのぎょうれつ', 'ins', 15, 90, 10, '2〜5{回|かい} {当|あ}たる', { hits: [2, 5] }),
   A('mure', 'むれでおそう', 'ins', 20, 90, 5, '3{回|かい} {当|あ}たる', { hits: [3, 3] }),
@@ -110,7 +110,7 @@ const LIST: MoveDef[] = [
   P('tadareru', 'ただれるえき', 'ins', 10, 100, 15, 2, '{毒|どく}+2。3ターン、さわった{相手|あいて}にも{毒|どく}+1', { contact: 3 }),
   P('cantharidin', 'カンタリジン', 'ins', 25, 90, 5, 3, '{毒|どく}+3'),
   S('habataku', 'はばたく', 'ins', 20, '{自分|じぶん}の はやさを あげる', { self: { spd: 1 } }),
-  S('nakama', 'なかまをよぶ', 'ins', 5, '3ターン、こうげきが 1.5ばい', { rally: { mult: 1.5, turns: 3 } }),
+  S('nakama', 'なかまをよぶ', 'ins', 5, '3ターン、こうげきが つよくなる', { rally: { mult: 1.5, turns: 3 } }),
   D('finish', 'どくばりフィニッシュ', 'ins'),
 
   // ---- クモ・サソリ ----
@@ -126,8 +126,8 @@ const LIST: MoveDef[] = [
   S('ito', 'いとでしばる', 'spi', 15, '{相手|あいて}の はやさを おおきく さげる', { acc: 95, foe: { spd: -2 } }),
   S('ami', 'あみをはる', 'spi', 10, '{相手|あいて}の はやさを さげ、にげられなくする', { acc: 100, foe: { spd: -1 }, trap: true }),
   S('burasagaru', 'いとでぶらさがる', 'spi', 10, '2ターン、こうげきを よけやすい', { evadeTurns: 2 }),
-  S('anamachi', 'あなでまちぶせ', 'spi', 10, 'そのターンに こうげきされたら、2ばいで やりかえす', { counter: true, prio: true }),
-  S('karawonugu', 'からをぬぐ', 'spi', 5, 'HPを 30% かいふくし、{毒|どく}を けす', { heal: 0.3, cure: true }),
+  S('anamachi', 'あなでまちぶせ', 'spi', 10, 'そのターンに こうげきされたら、とても つよく やりかえす', { counter: true, prio: true }),
+  S('karawonugu', 'からをぬぐ', 'spi', 5, 'HPを たくさん かいふくし、{毒|どく}を けす', { heal: 0.3, cure: true }),
   D('amibaku', 'どくのあみばくはつ', 'spi'),
 
   // ---- 海の生き物 ----
@@ -139,40 +139,40 @@ const LIST: MoveDef[] = [
   P('higetoge', 'ひげのトゲ', 'sea', 15, 100, 20, 2, '{毒|どく}+2'),
   P('shokushu', 'しょくしゅでさす', 'sea', 10, 95, 10, 2, '2{回|かい} {当|あ}たる。{毒|どく}+3', { hits: [2, 2] }),
   P('kurage', 'くらげのむれ', 'sea', 10, 90, 10, 1, '3{回|かい} {当|あ}たる。{当|あ}たるたびに{毒|どく}+1', { hits: [3, 3] }),
-  P('nusunda', 'ぬすんだどく', 'sea', 15, 100, 10, 0, '{相手|あいて}に たまった{毒|どく}の {半分|はんぶん}だけ、さらに ためる（さいだい+4）', { steal: true }),
+  P('nusunda', 'ぬすんだどく', 'sea', 15, 100, 10, 0, '{相手|あいて}に たまった{毒|どく}を まねして、さらに ためる', { steal: true }),
   P('morinoha', 'もりのようなは', 'sea', 30, 85, 5, 4, '{毒|どく}+4'),
   S('sumi', 'すみをはく', 'sea', 15, '{相手|あいて}の めいちゅうを さげる', { acc: 100, foe: { acc: -1 } }),
-  S('iwanibakeru', 'いわにばける', 'sea', 10, 'つぎの こうげきを 1{回|かい}よけ、その つぎの こうげきが 2ばい', { ambushNext: true }),
+  S('iwanibakeru', 'いわにばける', 'sea', 10, 'つぎの こうげきを 1{回|かい}よけ、その つぎの こうげきが とても つよくなる', { ambushNext: true }),
   S('togetoge', 'トゲトゲのからだ', 'sea', 10, '3ターン、ぼうぎょが あがり、さわった{相手|あいて}に{毒|どく}+1', { contact: 3, self: { def: 1 } }),
-  S('awa', 'あわでつつむ', 'sea', 15, '3ターン、うけるダメージが 3わり へる', { guard: { pct: 0.3, turns: 3 } }),
-  S('fukuramu', 'ふくらむ', 'sea', 10, '3ターン、うけるダメージが {半分|はんぶん}', { guard: { pct: 0.5, turns: 3 } }),
+  S('awa', 'あわでつつむ', 'sea', 15, '3ターン、うけるダメージが へる', { guard: { pct: 0.3, turns: 3 } }),
+  S('fukuramu', 'ふくらむ', 'sea', 10, '3ターン、うけるダメージが とても へる', { guard: { pct: 0.5, turns: 3 } }),
   D('impact', 'どくしおインパクト', 'sea'),
 
   // ---- ほにゅう類 ----
   A('hikkaku', 'ひっかく', 'mam', 45, 100, 25),
   A('subayakami', 'すばやいかみつき', 'mam', 40, 100, 25, 'かならず {先|さき}に うごく', { prio: true }),
-  A('mizunitobikomu', 'みずにとびこむ', 'mam', 50, 100, 15, '{海|うみ}の{生|い}き{物|もの}に 1.5ばい', { vs: { type: 'sea', mult: 1.5 } }),
+  A('mizunitobikomu', 'みずにとびこむ', 'mam', 50, 100, 15, '{海|うみ}の{生|い}き{物|もの}に よく きく', { vs: { type: 'sea', mult: 1.5 } }),
   A('korogaru', 'ころがる', 'mam', 20, 90, 15, '{当|あ}たるたびに {強|つよ}くなる（5{回|かい}まで）', { rollout: true }),
   A('horikaesu', 'ほりかえす', 'mam', 70, 100, 10, '1ターン {土|つち}に もぐって よけ、つぎの ターンに こうげき', { charge: 'dig' }),
   P('kezume', 'けづめ', 'mam', 20, 100, 15, 2, '{毒|どく}+2'),
   P('yodare', 'どくのよだれ', 'mam', 20, 100, 15, 2, '{毒|どく}+2、しびれやすい', { para: true }),
   S('hanadesagasu', 'はなでさがす', 'mam', 20, 'つぎの こうげきが かならず {当|あ}たる', { next: 'sure' }),
   S('kewosakadateru', 'けをさかだてる', 'mam', 15, '{相手|あいて}の こうげきを さげる', { acc: 100, foe: { atk: -1 } }),
-  S('tamekomu', 'ためこむ', 'mam', 10, 'HPを 20% かいふくし、ぼうぎょを あげる', { heal: 0.2, self: { def: 1 } }),
+  S('tamekomu', 'ためこむ', 'mam', 10, 'HPを すこし かいふくし、ぼうぎょを あげる', { heal: 0.2, self: { def: 1 } }),
   S('hiji', 'ひじのどくをなめる', 'mam', 10, 'つぎの こうげきに {毒|どく}+3 が つく', { next: 'psn3', special: true }),
-  S('denki', 'でんきでさがす', 'mam', 15, 'つぎの こうげきが かならず {当|あ}たり、2ばい', { next: 'sure2', special: true }),
+  S('denki', 'でんきでさがす', 'mam', 15, 'つぎの こうげきが かならず {当|あ}たり、とても つよくなる', { next: 'sure2', special: true }),
   D('zumebaku', 'どくづめバースト', 'mam'),
 
   // ---- 鳥類 ----
   A('tsutsuku', 'つつく', 'bird', 45, 100, 25),
   A('tsuibamu', 'ついばむ', 'bird', 15, 95, 15, '2〜4{回|かい} {当|あ}たる', { hits: [2, 4] }),
   A('tsubasa', 'つばさでうつ', 'bird', 55, 100, 15),
-  A('kick', 'キック', 'bird', 70, 95, 10, '{爬虫類|はちゅうるい}に 1.5ばい', { vs: { type: 'rep', mult: 1.5 } }),
+  A('kick', 'キック', 'bird', 70, 95, 10, '{爬虫類|はちゅうるい}に よく きく', { vs: { type: 'rep', mult: 1.5 } }),
   A('maiagaru', 'まいあがる', 'bird', 70, 95, 10, '1ターン {空|そら}へ にげて よけ、つぎの ターンに こうげき', { charge: 'fly' }),
   P('dokunohane', 'どくのはね', 'bird', 15, 100, 20, 2, '{毒|どく}+2'),
   P('dokumushi', 'どくむしをたべる', 'bird', 20, 95, 10, 3, '{毒|どく}+3'),
   S('habatakikaze', 'はばたきかぜ', 'bird', 15, '{相手|あいて}の めいちゅうを さげる', { acc: 100, foe: { acc: -1 } }),
-  S('sunaabi', 'すなあび', 'bird', 10, '{毒|どく}を けし、HPを 15% かいふく', { cure: true, heal: 0.15 }),
+  S('sunaabi', 'すなあび', 'bird', 10, '{毒|どく}を けし、HPを すこし かいふく', { cure: true, heal: 0.15 }),
   D('hanebaku', 'どくばねバースト', 'bird'),
 ];
 

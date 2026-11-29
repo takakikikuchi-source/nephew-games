@@ -68,7 +68,7 @@ export async function openMenu(s: Save, tab: 'party' | 'dex' | 'bag' | 'types' =
             return `<td class="${m > 1 ? 'up' : m < 1 ? 'dn' : ''}">${m > 1 ? '◎' : m < 1 ? '△' : '－'}</td>`;
           }).join('')}</tr>`,
         ).join('')}</table>`;
-        body = `<h3>タイプ{相性|あいしょう}<small>◎＝1.5ばい △＝0.75ばい</small></h3><div style="overflow-x:auto">${t}</div><ul class="why">${WHY.map((w) => `<li>${w}</li>`).join('')}</ul>
+        body = `<h3>タイプ{相性|あいしょう}<small>◎＝よく きく　△＝あまり きかない</small></h3><div style="overflow-x:auto">${t}</div><ul class="why">${WHY.map((w) => `<li>${w}</li>`).join('')}</ul>
           <h3>{毒|どく}の しゅるい</h3><ul class="why">${(Object.keys(POISON_NAMES) as (keyof typeof POISON_NAMES)[]).map((k) => `<li><b>${POISON_NAMES[k]}どく</b>：${POISON_DESC[k]}</li>`).join('')}</ul>`;
       }
       const tabs: [typeof cur, string][] = [['party', 'なかま'], ['dex', 'ずかん'], ['bag', 'どうぐ'], ['types', 'タイプ']];
