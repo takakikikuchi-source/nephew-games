@@ -5,6 +5,8 @@ export class Sound {
   private eng: { o1: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode } | null = null;
   private siren: { o: OscillatorNode; g: GainNode } | null = null;
   private beepT = 0;
+  private rain: GainNode | null = null;
+  private rainWant = 0;
   muted = false;
 
   start(): void {
@@ -36,6 +38,38 @@ export class Sound {
     o1.start();
     o2.start();
     this.eng = { o1, o2, f, g };
+    if (this.rainWant) this.setRain(this.rainWant);
+  }
+
+  // 雨の ザーッ（白い ノイズを ふわっと）
+  setRain(k: number): void {
+    this.rainWant = k;
+    if (!this.ctx) return;
+    if (!this.rain) {
+      const n = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < n; i++) {
+        last = last * 0.6 + (Math.random() * 2 - 1) * 0.4;
+        d[i] = last + (Math.random() < 0.002 ? (Math.random() - 0.5) * 1.5 : 0);
+      }
+      const s = this.ctx.createBufferSource();
+      s.buffer = buf;
+      s.loop = true;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1400;
+      f.Q.value = 0.5;
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      s.connect(f);
+      f.connect(g);
+      g.connect(this.master);
+      s.start();
+      this.rain = g;
+    }
+    this.rain.gain.setTargetAtTime(0.12 * k, this.ctx.currentTime, 0.4);
   }
 
   setMuted(m: boolean): void {

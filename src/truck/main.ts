@@ -4,7 +4,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { Sound } from './audio';
 import { findRoute, guide, MapView, nearestEdge, type Route } from './navi';
 import { HwyTraffic, Traffic, type Obstacle } from './traffic';
-import { carLights, carMesh, freeze, makeTruck, TRUCK } from './vehicles';
+import { carLights, carMesh, freeze, makeTruck, TRUCK, TRUCK_DIMS, type TruckSize } from './vehicles';
 import { buildWorld, TOWN_NAMES, type Axis, type Place, type RNode } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,7 +40,8 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT: THREE.WebGLRenderTarget | null = null;
 
 const world = buildWorld(scene, aniso);
-const truck = makeTruck();
+let truck = makeTruck();
+let truckSize: TruckSize = '2t';
 truck.cockpit.traverse((o) => o.layers.set(1));
 scene.add(truck.group);
 // センターに とまっている 仲間の トラック（1ばんと 4ばん）
@@ -140,10 +141,13 @@ function layout(): void {
 
 // ---------------- 時間（昼・夕方・夜） ----------------
 const TIMES = [
-  { name: '昼', el: 52, az: 0.5, sunC: '#fff1dc', sunI: 2.7, hemi: 0.5, env: 0.5, exp: 0.55, fog: '#c6d4e0', fn: 160, ff: 950, night: 0, turb: 3.5, ray: 1.3 },
-  { name: '夕方', el: 4, az: -1.85, sunC: '#ffad6e', sunI: 1.9, hemi: 0.2, env: 0.3, exp: 0.58, fog: '#d69b7c', fn: 120, ff: 760, night: 0.65, turb: 6, ray: 2.2 },
-  { name: '夜', el: -14, az: -2.4, sunC: '#8aa4d6', sunI: 0.16, hemi: 0.05, env: 0.06, exp: 0.6, fog: '#070b16', fn: 40, ff: 380, night: 1, turb: 2, ray: 0.6 },
+  { name: '昼', el: 52, az: 0.5, sunC: '#fff1dc', sunI: 2.7, hemi: 0.5, env: 0.5, exp: 0.55, fog: '#c6d4e0', fn: 160, ff: 950, night: 0, turb: 3.5, ray: 1.3, rain: 0 },
+  { name: '雨', el: 45, az: 0.5, sunC: '#d5dce4', sunI: 0.55, hemi: 0.75, env: 0.45, exp: 0.62, fog: '#98a3ae', fn: 30, ff: 430, night: 0.3, turb: 10, ray: 0.4, rain: 1 },
+  { name: '夕方', el: 4, az: -1.85, sunC: '#ffad6e', sunI: 1.9, hemi: 0.2, env: 0.3, exp: 0.58, fog: '#d69b7c', fn: 120, ff: 760, night: 0.65, turb: 6, ray: 2.2, rain: 0 },
+  { name: '夜', el: -14, az: -2.4, sunC: '#8aa4d6', sunI: 0.16, hemi: 0.05, env: 0.06, exp: 0.6, fog: '#070b16', fn: 40, ff: 380, night: 1, turb: 2, ray: 0.6, rain: 0 },
+  { name: '夜の雨', el: -14, az: -2.4, sunC: '#8aa4d6', sunI: 0.1, hemi: 0.06, env: 0.05, exp: 0.62, fog: '#0b0f17', fn: 20, ff: 260, night: 1, turb: 2, ray: 0.6, rain: 1 },
 ];
+let raining = 0;
 let timeIdx = 0;
 let lights = false;
 const sunDir = new THREE.Vector3();
@@ -159,12 +163,23 @@ function applyTime(i: number): void {
   u.mieDirectionalG.value = 0.82;
   u.sunPosition.value.copy(sunDir);
   const envScene = new THREE.Scene();
-  const es = new Sky();
-  es.scale.setScalar(1000);
-  Object.assign(es.material.uniforms.sunPosition.value, sunDir);
-  es.material.uniforms.turbidity.value = t.turb;
-  es.material.uniforms.rayleigh.value = t.ray;
-  envScene.add(es);
+  if (t.rain) envScene.background = new THREE.Color(t.night > 0.5 ? '#141820' : '#a7b0ba');
+  else {
+    const es = new Sky();
+    es.scale.setScalar(1000);
+    Object.assign(es.material.uniforms.sunPosition.value, sunDir);
+    es.material.uniforms.turbidity.value = t.turb;
+    es.material.uniforms.rayleigh.value = t.ray;
+    envScene.add(es);
+  }
+  // 雨の 日は くもり空（空は 霧の 色）
+  sky.visible = !t.rain;
+  scene.background = t.rain ? new THREE.Color(t.fog) : null;
+  raining = t.rain;
+  world.setWet(t.rain);
+  rainMat.color.set(t.night > 0.5 ? '#6f7b88' : '#c9d3dd');
+  rainLines.visible = !!t.rain;
+  sound.setRain(t.rain ? (t.night > 0.5 ? 0.8 : 1) : 0);
   envRT?.dispose();
   envRT = pmrem.fromScene(envScene);
   scene.environment = envRT.texture;
@@ -179,10 +194,103 @@ function applyTime(i: number): void {
   renderer.toneMappingExposure = t.exp;
   world.setNight(t.night);
   for (const l of streetLights) l.intensity = t.night > 0.5 ? 110 * t.night : 0;
-  truck.headLight.intensity = t.night > 0.9 ? 320 : t.night > 0.5 ? 160 : 0;
-  carLights.set(t.night > 0.5);
+  lights = t.night > 0.5 || t.rain > 0;
+  truck.headLight.intensity = t.night > 0.9 ? 320 : lights ? 160 : 0;
+  carLights.set(lights);
   $('bTime').textContent = t.name;
-  lights = t.night > 0.5;
+}
+
+// ---------------- 雨 ----------------
+const RAIN_N = 1600;
+const rainPos = new Float32Array(RAIN_N * 6);
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+const rainMat = new THREE.LineBasicMaterial({ color: '#c9d3dd', transparent: true, opacity: 0.5 });
+const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+rainLines.frustumCulled = false;
+rainLines.visible = false;
+scene.add(rainLines);
+const RB = 26; // 雨の はこの 半分の 大きさ
+for (let i = 0; i < RAIN_N; i++) {
+  rainPos[i * 6] = (Math.random() * 2 - 1) * RB;
+  rainPos[i * 6 + 1] = Math.random() * 24;
+  rainPos[i * 6 + 2] = (Math.random() * 2 - 1) * RB;
+}
+function updateRain(dt: number): void {
+  if (!raining) return;
+  const cx = cam.position.x;
+  const cy = cam.position.y;
+  const cz = cam.position.z;
+  const fall = 15 * dt;
+  for (let i = 0; i < RAIN_N; i++) {
+    const k = i * 6;
+    let x = rainPos[k];
+    let y = rainPos[k + 1] - fall;
+    let z = rainPos[k + 2];
+    if (x - cx > RB) x -= RB * 2;
+    else if (x - cx < -RB) x += RB * 2;
+    if (z - cz > RB) z -= RB * 2;
+    else if (z - cz < -RB) z += RB * 2;
+    if (y < cy - 6) y += 24;
+    else if (y > cy + 18) y -= 24;
+    rainPos[k] = x;
+    rainPos[k + 1] = y;
+    rainPos[k + 2] = z;
+    rainPos[k + 3] = x + 0.04;
+    rainPos[k + 4] = y + 0.75;
+    rainPos[k + 5] = z;
+  }
+  rainGeo.getAttribute('position').needsUpdate = true;
+}
+// まどの 水てきと ワイパー（運転席の 景色の ときだけ）
+const wetEl = $('wet');
+const wipers = [$('wiper1'), $('wiper2')];
+const drops: { el: HTMLElement; x: number; y: number }[] = [];
+let dropT = 0;
+let wipeA = -1.4;
+function updateWipers(dt: number, time: number): void {
+  const on = !!raining && camMode === 0 && started;
+  wetEl.hidden = !on;
+  if (!on) {
+    for (const d of drops) d.el.remove();
+    drops.length = 0;
+    return;
+  }
+  // 水てきが ふえる（走ると すこし 多い）
+  dropT -= dt * (1 + Math.min(1, Math.abs(T.v) / 10));
+  while (dropT < 0 && drops.length < 70) {
+    dropT += 0.07;
+    const el = document.createElement('i');
+    const x = Math.random();
+    const y = Math.random() * 0.92;
+    const sz = 4 + Math.random() * 8;
+    Object.assign(el.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${sz}px`, height: `${sz * (1 + Math.random() * 0.4)}px` });
+    wetEl.appendChild(el);
+    drops.push({ el, x, y });
+  }
+  dropT = Math.max(dropT, -0.5);
+  // ワイパー（下の 2か所を 中心に いったり きたり）
+  const prev = wipeA;
+  const ph = (time % 1.7) / 1.7;
+  wipeA = ph < 0.42 ? -1.35 + (ph / 0.42) * 2.6 : ph < 0.84 ? 1.25 - ((ph - 0.42) / 0.42) * 2.6 : -1.35;
+  const piv = [0.24, 0.66];
+  for (let i = 0; i < 2; i++) wipers[i].style.transform = `rotate(${wipeA}rad)`;
+  const lo = Math.min(prev, wipeA);
+  const hi = Math.max(prev, wipeA);
+  if (hi - lo < 1e-3) return;
+  for (let j = drops.length - 1; j >= 0; j--) {
+    const d = drops[j];
+    const hit = piv.some((px) => {
+      const dx = (d.x - px) * W;
+      const dy = (1 - d.y) * H;
+      const a = Math.atan2(dx, dy);
+      return Math.hypot(dx, dy) < H * 0.74 && a >= lo && a <= hi;
+    });
+    if (hit) {
+      d.el.remove();
+      drops.splice(j, 1);
+    }
+  }
 }
 
 // ---------------- トラックの 状態 ----------------
@@ -482,8 +590,10 @@ interface SaveData {
   stamps: Record<string, { n: number; best: number }>;
   total: number;
   odo: number;
+  truck?: TruckSize;
 }
 const SAVE_KEY = 'ng.truck.v1';
+const BIG_AT = 10; // 4トンに のれる ように なる とどけた かず
 let save: SaveData = { stamps: {}, total: 0, odo: 12873.4 };
 try {
   const raw = localStorage.getItem(SAVE_KEY);
@@ -492,6 +602,47 @@ try {
   /* セーブが 使えない ときは そのまま */
 }
 T.odo = save.odo;
+if (save.truck === '4t' && save.total >= BIG_AT) setTruckSize('4t');
+
+// うんてんしゅの ランク（とどけた かずで あがる）
+const RANKS: [number, string][] = [[0, 'みならい'], [3, 'しんじん'], [8, 'いちにんまえ'], [15, 'ベテラン'], [25, 'めいじん'], [40, 'でんせつの うんてんしゅ']];
+function rankOf(n: number): string {
+  let r = RANKS[0][1];
+  for (const [k, name] of RANKS) if (n >= k) r = name;
+  return r;
+}
+function nextRank(n: number): [number, string] | undefined {
+  return RANKS.find(([k]) => k > n);
+}
+// トラックを のりかえる（センターで だけ）
+function inCenter(): boolean {
+  const a = world.areas.find((q) => q.label === 'こしがや運送');
+  return !!a && T.x > a.r[0] && T.x < a.r[2] && T.z > a.r[1] && T.z < a.r[3];
+}
+function setTruckSize(size: TruckSize): boolean {
+  if (size === truckSize) return true;
+  const prev = { ...TRUCK };
+  Object.assign(TRUCK, TRUCK_DIMS[size]);
+  if (!footprint(T.x, T.z, T.yaw) || traffic?.hits(T.x, T.z, T.yaw, T.y)) {
+    Object.assign(TRUCK, prev);
+    return false;
+  }
+  const old = truck;
+  scene.remove(old.group);
+  old.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+  truck = makeTruck(true, size);
+  truck.cockpit.traverse((o) => o.layers.set(1));
+  truck.group.rotation.order = 'YXZ';
+  truck.group.position.set(T.x, T.y, T.z);
+  truck.group.rotation.set(T.pitch, T.yaw, 0);
+  truck.headLight.intensity = old.headLight.intensity;
+  truck.reverseMat.emissiveIntensity = old.reverseMat.emissiveIntensity;
+  scene.add(truck.group);
+  truckSize = size;
+  save.truck = size;
+  writeSave();
+  return true;
+}
 function writeSave(): void {
   save.odo = T.odo;
   try {
@@ -518,6 +669,16 @@ const CARGO: Record<string, string> = {
   port: 'がいこくへ おくる にもつ',
   farm: 'うしの えさ',
   sakana: 'こおりと はこ',
+  hospital: 'くすりと ほうたい',
+  gas: 'くるまの オイル',
+  homecenter: 'うえきばちと どうぐ',
+  post: 'てがみと こづつみ',
+  hotel: 'まくらと シーツ',
+  't-hospital': 'くすりの はこ',
+  't-post': 'てがみの ふくろ',
+  yuenchi: 'ふうせんと ぬいぐるみ',
+  'c-super': 'ぎゅうにゅうと たまご',
+  'c-school': 'あたらしい きょうかしょ',
 };
 const job = { phase: 'pick' as 'pick' | 'load' | 'deliver' | 'free', place: null as Place | null, dock: null as Place | null, signalOk: true, bumps: 0 };
 let navTarget: Place | null = null;
@@ -530,8 +691,9 @@ function openJobs(): void {
   const el = $('jobs');
   el.innerHTML = `<div class="jcard"><h2>おしごと を えらんでね</h2><div class="jlist">${list
     .map((p) => `<button class="job" data-id="${p.id}" style="--c:${p.color}"><b><i>${TOWN_NAMES[p.town ?? 'koshigaya']}</i>${p.name}</b><span>${CARGO[p.id] ?? 'にもつ'}${p.town !== 'koshigaya' ? '（高速道路で 行こう）' : ''}</span><em>${save.stamps[p.id] ? `ハンコ ${save.stamps[p.id].n}こ` : 'はじめて'}</em></button>`)
-    .join('')}</div><button class="jfree">じゆうに はしる</button></div>`;
+    .join('')}</div>${truckPicker()}<button class="jfree">じゆうに はしる</button></div>`;
   el.hidden = false;
+  bindTruckPicker(el, openJobs);
   el.querySelectorAll<HTMLButtonElement>('.job').forEach((b) =>
     b.addEventListener('click', () => {
       el.hidden = true;
@@ -544,6 +706,33 @@ function openJobs(): void {
     setTarget(null);
     toast('じゆうに はしろう！<small>ナビで 行き先を えらべるよ。「おしごと」で もどれる</small>', 3);
   });
+}
+function truckPicker(): string {
+  const locked = save.total < BIG_AT;
+  return `<div class="tsel"><span>のる トラック</span><button data-t="2t" class="${truckSize === '2t' ? 'on' : ''}">2トン</button><button data-t="4t" class="${truckSize === '4t' ? 'on' : ''}${locked ? ' lock' : ''}">4トン<small>${locked ? `あと ${BIG_AT - save.total}かい とどけると のれる` : '大きい にもつも はこべる'}</small></button></div>`;
+}
+function bindTruckPicker(el: HTMLElement, redraw: () => void): void {
+  el.querySelectorAll<HTMLButtonElement>('.tsel button').forEach((b) =>
+    b.addEventListener('click', () => {
+      const size = b.dataset.t as TruckSize;
+      if (size === truckSize) return;
+      if (size === '4t' && save.total < BIG_AT) {
+        toast(`4トンは あと ${BIG_AT - save.total}かい とどけると のれるよ`, 2.4);
+        return;
+      }
+      if (!inCenter() || Math.abs(T.v) > 0.3) {
+        toast('のりかえは センター（こしがや運送）で とまって いる ときに できるよ', 3);
+        return;
+      }
+      if (!setTruckSize(size)) {
+        toast('ここでは のりかえ できないよ<small>ひろい ところで やってみてね</small>', 2.4);
+        return;
+      }
+      sound.good();
+      toast(size === '4t' ? '4トントラックに のりかえた！<small>ながいので まがる ときは 大きく まわろう</small>' : '2トントラックに のりかえた！', 3);
+      redraw();
+    }),
+  );
 }
 function takeJob(p: Place): void {
   job.place = p;
@@ -594,7 +783,9 @@ function deliver(back: boolean): void {
   st.n++;
   st.best = Math.max(st.best, stars);
   save.stamps[p.id] = st;
+  const rankBefore = rankOf(save.total);
   save.total++;
+  const rankNow = rankOf(save.total);
   writeSave();
   sound.good();
   job.phase = 'pick';
@@ -603,7 +794,9 @@ function deliver(back: boolean): void {
   el.innerHTML = `<div class="scard"><div class="hanko" style="--c:${p.color}"><span>${p.kana}</span><b>とどけた</b></div>
     <h2>${p.name}に とどけたよ！</h2>
     <ul><li class="${'on'}">★ とどけた</li><li class="${back ? 'on' : ''}">★ バックで とめた</li><li class="${job.signalOk ? 'on' : ''}">★ 信号を まもった</li><li class="${job.bumps === 0 ? 'on' : ''}">★ ぶつからなかった</li></ul>
-    <p>ぜんぶで ${save.total}かい とどけたよ</p><button class="snext">つぎの おしごと</button></div>`;
+    ${rankNow !== rankBefore ? `<div class="rankup">ランクアップ！<b>「${rankNow}」</b>に なったよ</div>` : ''}
+    ${save.total === BIG_AT ? '<div class="rankup big">4トントラックに のれるように なったよ！<small>センターで「おしごと」の 画面から えらべるよ</small></div>' : ''}
+    <p>ぜんぶで ${save.total}かい とどけたよ${nextRank(save.total) ? `。「${nextRank(save.total)![1]}」まで あと ${nextRank(save.total)![0] - save.total}かい` : ''}</p><button class="snext">つぎの おしごと</button></div>`;
   el.hidden = false;
   el.querySelector('.snext')!.addEventListener('click', () => {
     el.hidden = true;
@@ -612,12 +805,19 @@ function deliver(back: boolean): void {
 }
 function openHanko(): void {
   const el = $('hankobook');
-  el.innerHTML = `<div class="hcard"><h2>ハンコ帳 <small>ぜんぶで ${save.total}かい</small></h2><div class="hgrid">${world.places
-    .map((p) => {
-      const s = save.stamps[p.id];
-      return `<div class="hcell">${s ? `<div class="hanko small" style="--c:${p.color}"><span>${p.kana}</span><b>${'★'.repeat(s.best)}</b></div><em>${s.n}かい</em>` : '<div class="hempty">？</div><em>まだ</em>'}<small>${p.name}</small></div>`;
+  const nr = nextRank(save.total);
+  el.innerHTML = `<div class="hcard"><h2>ハンコ帳 <small>ぜんぶで ${save.total}かい</small></h2><div class="rank"><b>ランク：${rankOf(save.total)}</b><span>${nr ? `つぎは「${nr[1]}」（あと ${nr[0] - save.total}かい）` : 'いちばん 上の ランクだよ！'}</span><span>ハンコ ${Object.keys(save.stamps).length} / ${world.places.length} しゅるい</span></div>${['koshigaya', 'tokyo', 'chiba']
+    .map((town) => {
+      const ps = world.places.filter((p) => (p.town ?? 'koshigaya') === town);
+      const got = ps.filter((p) => save.stamps[p.id]).length;
+      return `<h3>${TOWN_NAMES[town]} <small>${got} / ${ps.length}</small></h3><div class="hgrid">${ps
+        .map((p) => {
+          const s = save.stamps[p.id];
+          return `<div class="hcell">${s ? `<div class="hanko small" style="--c:${p.color}"><span>${p.kana}</span><b>${'★'.repeat(s.best)}</b></div><em>${s.n}かい</em>` : '<div class="hempty">？</div><em>まだ</em>'}<small>${p.name}</small></div>`;
+        })
+        .join('')}</div>`;
     })
-    .join('')}</div><button class="hclose">とじる</button></div>`;
+    .join('')}<button class="hclose">とじる</button></div>`;
   el.hidden = false;
   el.querySelector('.hclose')!.addEventListener('click', () => (el.hidden = true));
 }
@@ -703,6 +903,30 @@ function updateHighway(dt: number): void {
   }
 }
 
+// ---------------- 工事の おしらせ ----------------
+const workSaid = new Map<number, number>();
+let workT = 0;
+function updateWorkWarn(dt: number, time: number): void {
+  workT -= dt;
+  if (workT > 0 || T.y > 3 || T.v < 2) return;
+  workT = 0.5;
+  const fx = -Math.sin(T.yaw);
+  const fz = -Math.cos(T.yaw);
+  world.zones.forEach((zn, i) => {
+    const cx = (zn.r[0] + zn.r[2]) / 2;
+    const cz = (zn.r[1] + zn.r[3]) / 2;
+    const dx = cx - T.x;
+    const dz = cz - T.z;
+    const along = dx * fx + dz * fz;
+    const lat = Math.abs(dx * fz - dz * fx);
+    if (along > 15 && along < 90 && lat < 6 && time - (workSaid.get(i) ?? -99) > 40) {
+      workSaid.set(i, time);
+      sound.pon();
+      toast('この先 こうじちゅう！<small>みぎの 車線に うつろう</small>', 3);
+    }
+  });
+}
+
 // ---------------- うごき ----------------
 let bumpCool = 0;
 function step(dt: number): void {
@@ -722,7 +946,7 @@ function step(dt: number): void {
   const brk = T.brk ? 1 : 0;
   let a = 0;
   if (T.gear === 'D') {
-    a = thr * 1.8 * Math.max(0, 1 - T.v / 23);
+    a = thr * 1.8 * TRUCK.acc * Math.max(0, 1 - T.v / 23);
     if (!brk && !thr && T.v < 1.1) a += 0.7 * (1.1 - T.v);
   } else if (T.gear === 'R') {
     a = -thr * 1.1 * Math.max(0, 1 - -T.v / 4);
@@ -814,6 +1038,7 @@ function step(dt: number): void {
   }
   updatePolice(dt);
   updateNavi(dt);
+  updateWorkWarn(dt, performance.now() / 1000);
   sound.engine(Math.abs(T.v), thr, started);
   sound.reverseBeep(dt, T.gear === 'R' && started);
 }
@@ -845,7 +1070,7 @@ function updateCameras(dt: number, time: number): void {
   };
   mir(mirL, truck.mirrorL, -0.13);
   mir(mirR, truck.mirrorR, 0.13);
-  mirC.position.set(0, 2.85, 3.2).applyQuaternion(tq).add(truck.group.position);
+  mirC.position.set(0, truck.rear.y - 0.2, truck.rear.z + 0.05).applyQuaternion(tq).add(truck.group.position);
   qTmp.setFromEuler(new THREE.Euler(-0.05, Math.PI, 0, 'YXZ'));
   mirC.quaternion.copy(tq).multiply(qTmp);
   rearCam.position.copy(truck.rear).applyQuaternion(tq).add(truck.group.position);
@@ -898,6 +1123,8 @@ renderer.setAnimationLoop(() => {
   traffic.update(dt, time, obs, T.x, T.z);
   hwyTraffic.update(dt, T.x, T.z, T.y);
   updateCameras(dt, time);
+  updateRain(dt);
+  updateWipers(dt, time);
   updateStreetLights(dt);
   if (map.open && frame % 6 === 0) map.draw();
   saveT += dt;
@@ -965,4 +1192,4 @@ go.addEventListener('click', () => {
   openJobs();
 });
 window.addEventListener('pagehide', writeSave);
-Object.assign(window, { renderer, scene, T, world, hwyTraffic, applyTime, setGear, takeJob, job, checkParked, setTarget });
+Object.assign(window, { renderer, scene, T, world, hwyTraffic, traffic, applyTime, setGear, takeJob, job, checkParked, setTarget, setTruckSize, save, openJobs, deliver });

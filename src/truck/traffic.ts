@@ -1,6 +1,6 @@
 // まわりの 車：道の あみめを 走り、交差点で 曲がり、信号で とまる。トラックの まわりに いつも 何台か いる。
 import * as THREE from 'three';
-import { CAR_LEN, carMesh } from './vehicles';
+import { CAR_HW, CAR_LEN, carMesh, TRUCK } from './vehicles';
 import { LANE, type REdge, type RNode, type World } from './world';
 import { LANE_V, type Hwy } from './hwy';
 import { rng } from './tex';
@@ -32,12 +32,18 @@ interface Car {
   z: number;
   fx: number;
   fz: number;
+  hw: number;
+  bus: boolean;
+  lat: number; // いまの 横の いち（車線を かえる ときに なめらかに うごく）
+  dwell: number; // バス停で とまる のこり 時間
+  served: string; // さいごに よった バス停
 }
 export interface Obstacle {
   x: number;
   z: number;
 }
 
+const BUS_COLORS = ['#f4f4f2', '#f8f9fa', '#fff4e6'];
 const COLORS = ['#f4f4f2', '#f4f4f2', '#1a1b1e', '#b8bcc2', '#8a8f96', '#a3241f', '#1f4e8c', '#d7cdb8', '#2d5a3d', '#e7c93a', '#7fb3d5'];
 
 export class Traffic {
@@ -48,11 +54,30 @@ export class Traffic {
       const kind: Kind = this.r() < 0.2 ? 'kei' : this.r() < 0.25 ? 'van' : 'sedan';
       const mesh = carMesh(kind, COLORS[Math.floor(this.r() * COLORS.length)]);
       scene.add(mesh);
-      const c = { mesh, len: CAR_LEN[kind], vmax: 11 } as Car;
+      const c = { mesh, len: CAR_LEN[kind], hw: CAR_HW[kind], vmax: 11, bus: false, lat: 0, dwell: 0, served: '' } as Car;
       this.spawn(c, px, pz, 40, 380);
       this.cars.push(c);
     }
+    // 路線バス（大通りだけを 走って、バス停で とまる）
+    for (let i = 0; i < 4; i++) {
+      const mesh = carMesh('bus', BUS_COLORS[i % BUS_COLORS.length]);
+      scene.add(mesh);
+      const c = { mesh, len: CAR_LEN.bus, hw: CAR_HW.bus, vmax: 10, bus: true, lat: 0, dwell: 0, served: '' } as Car;
+      this.spawn(c, px, pz, 40, 380);
+      this.cars.push(c);
+    }
+    // 工事の はんい（道の はじめから 何m〜何m）
+    for (const zn of w.zones) {
+      const e = w.edges[zn.e];
+      const to = w.nodes[zn.to];
+      const from = w.nodes[e.a === to.id ? e.b : e.a];
+      const dx = (to.x - from.x) / e.len;
+      const dz = (to.z - from.z) / e.len;
+      const ss = [[zn.r[0], zn.r[1]], [zn.r[2], zn.r[1]], [zn.r[0], zn.r[3]], [zn.r[2], zn.r[3]]].map(([x, z]) => (x - from.x) * dx + (z - from.z) * dz);
+      this.work.push({ e: zn.e, to: zn.to, s0: Math.min(...ss), s1: Math.max(...ss) });
+    }
   }
+  private work: { e: number; to: number; s0: number; s1: number }[] = [];
 
   private half(n: RNode, axis: 'x' | 'z') {
     return axis === 'z' ? n.hz : n.hx;
@@ -66,10 +91,10 @@ export class Traffic {
   private laneOff(e: REdge, lane: number) {
     return e.lanes === 1 ? e.hw / 2 : lane === 0 ? LANE * 0.5 : LANE * 1.5;
   }
-  private posAt(e: REdge, from: RNode, to: RNode, lane: number, s: number) {
+  private posAt(e: REdge, from: RNode, to: RNode, lane: number, s: number, lat?: number) {
     const dx = (to.x - from.x) / e.len;
     const dz = (to.z - from.z) / e.len;
-    const off = this.laneOff(e, lane);
+    const off = lat ?? this.laneOff(e, lane);
     return [from.x + dx * s + dz * off, from.z + dz * s - dx * off] as const;
   }
 
@@ -77,6 +102,7 @@ export class Traffic {
     const W = this.w;
     const near = W.edges.filter((e) => {
       if (e.kind !== 'road') return false;
+      if (c.bus && (!e.major || !W.nodes[e.a].town)) return false;
       const A = W.nodes[e.a];
       const B = W.nodes[e.b];
       return Math.hypot((A.x + B.x) / 2 - px, (A.z + B.z) / 2 - pz) < dmax + e.len / 2;
@@ -87,7 +113,8 @@ export class Traffic {
       const fwd = this.r() < 0.5;
       const from = W.nodes[fwd ? e.a : e.b];
       const to = W.nodes[fwd ? e.b : e.a];
-      const lane = e.lanes > 1 && this.r() < 0.5 ? 1 : 0;
+      let lane = e.lanes > 1 && (c.bus || this.r() < 0.5) ? 1 : 0;
+      if (lane === 1 && this.work.some((q) => q.e === e.id && q.to === to.id)) lane = 0;
       const s0 = this.half(from, e.axis) + 4;
       const s1 = e.len - this.half(to, e.axis) - 16;
       if (s1 <= s0) continue;
@@ -96,7 +123,7 @@ export class Traffic {
       const d = Math.hypot(x - px, z - pz);
       if (d < dmin || d > dmax) continue;
       if (this.cars.some((o) => o !== c && Math.hypot(o.x - x, o.z - z) < 14)) continue;
-      Object.assign(c, { e, from, to, lane, s, v: e.major ? 10 : 7, vmax: (e.major ? 13 : 8.5) * (0.85 + this.r() * 0.25), turn: null, x, z });
+      Object.assign(c, { e, from, to, lane, s, v: e.major ? 10 : 7, vmax: (e.major ? 13 : 8.5) * (c.bus ? 0.8 : 0.85 + this.r() * 0.25), turn: null, x, z, lat: this.laneOff(e, lane), dwell: 0 });
       const [fx, fz] = this.dir(c);
       c.fx = fx;
       c.fz = fz;
@@ -110,6 +137,10 @@ export class Traffic {
     const n = c.to;
     const [dx, dz] = this.dir(c);
     let cand = n.edges.map((id) => W.edges[id]).filter((e) => e.id !== c.e.id && e.kind === 'road');
+    if (c.bus) {
+      const maj = cand.filter((e) => e.major && W.nodes[e.a].town && W.nodes[e.b].town);
+      if (maj.length) cand = maj;
+    }
     if (!cand.length) cand = [c.e];
     const straight = cand.find((e) => {
       const o = W.nodes[e.a === n.id ? e.b : e.a];
@@ -122,9 +153,10 @@ export class Traffic {
     const ex = (to.x - n.x) / e.len;
     const ez = (to.z - n.z) / e.len;
     const cross = dx * ez - dz * ex; // >0 で 右
-    const lane = e.lanes === 1 ? 0 : cross > 0.5 ? 0 : cross < -0.5 ? 1 : Math.min(c.lane, e.lanes - 1);
+    let lane = e.lanes === 1 ? 0 : c.bus ? 1 : cross > 0.5 ? 0 : cross < -0.5 ? 1 : Math.min(c.lane, e.lanes - 1);
+    if (lane === 1 && this.work.some((q) => q.e === e.id && q.to === to.id && q.s0 < 40)) lane = 0;
     const sEnd = c.e.len - this.half(n, c.e.axis);
-    const [x0, z0] = this.posAt(c.e, c.from, n, c.lane, sEnd);
+    const [x0, z0] = this.posAt(c.e, c.from, n, c.lane, sEnd, c.lat);
     const s2 = this.half(n, e.axis);
     const [x2, z2] = this.posAt(e, n, to, lane, s2);
     const p0 = new THREE.Vector2(x0, z0);
@@ -157,6 +189,34 @@ export class Traffic {
           if (l === 'r' || (l === 'y' && dStop > c.v * c.v / 7)) if (dStop > -1) gap = Math.min(gap, dStop);
         } else if (c.to.stop && c.e.axis === 'z' && dStop > -1 && dStop < 14) vmax = Math.min(vmax, 3.5);
         if (!c.e.major && dStop < 20) vmax = Math.min(vmax, 6.5);
+        // 工事： 外の 車線が ふさがって いたら、となりへ うつる（あいて いなければ 手前で まつ）
+        for (const q of this.work) {
+          if (q.e !== c.e.id || q.to !== c.to.id) continue;
+          const head = c.s + c.len / 2;
+          if (c.lane === 1 && head > q.s0 - 70 && c.s < q.s1) {
+            const busy = this.cars.some((o) => o !== c && !o.turn && o.e === c.e && o.to === c.to && o.lane === 0 && Math.abs(o.s - c.s) < (o.len + c.len) / 2 + 6);
+            if (!busy) c.lane = 0;
+            else gap = Math.min(gap, q.s0 - 4 - head);
+          }
+          if (c.bus && c.lane === 0 && c.s - c.len / 2 > q.s1 + 8) c.lane = 1;
+        }
+        // バス停
+        if (c.bus) {
+          for (const b of W.busStops) {
+            if (b.e !== c.e.id || b.to !== c.to.id) continue;
+            const key = `${b.e}:${b.to}`;
+            if (c.served === key) continue;
+            const d = b.s - c.s;
+            if (d > -1 && d < 60) {
+              if (Math.abs(d) < 1.2 && c.v < 0.3) {
+                if (c.dwell <= 0) c.dwell = 6;
+                c.dwell -= dt;
+                if (c.dwell <= 0.05) c.served = key;
+              }
+              gap = Math.min(gap, d + 1.6);
+            }
+          }
+        }
         // 交差点の 先が つまって いたら 入らない
         if (c.s + c.len / 2 > sEnd - 8 && !c.turn) {
           const busy = this.cars.some((o) => o !== c && o.turn && o.turn.from === c.to && o.turn.t < 0.5);
@@ -180,7 +240,7 @@ export class Traffic {
         const T = c.turn;
         T.t += (c.v * dt) / T.len;
         if (T.t >= 1) {
-          Object.assign(c, { e: T.e, from: T.from, to: T.to, lane: T.lane, s: this.half(T.from, T.e.axis), turn: null });
+          Object.assign(c, { e: T.e, from: T.from, to: T.to, lane: T.lane, s: this.half(T.from, T.e.axis), turn: null, lat: this.laneOff(T.e, T.lane) });
         } else {
           const u = T.t;
           const m = 1 - u;
@@ -198,12 +258,17 @@ export class Traffic {
         const sEnd = c.e.len - this.half(c.to, c.e.axis);
         if (c.s >= sEnd) c.turn = this.nextTurn(c);
         else {
-          const [x, z] = this.posAt(c.e, c.from, c.to, c.lane, c.s);
+          const want = this.laneOff(c.e, c.lane);
+          const dl = want - c.lat;
+          c.lat += Math.sign(dl) * Math.min(Math.abs(dl), (0.6 + c.v * 0.12) * dt);
+          const [x, z] = this.posAt(c.e, c.from, c.to, c.lane, c.s, c.lat);
           c.x = x;
           c.z = z;
           const [fx, fz] = this.dir(c);
-          c.fx = fx;
-          c.fz = fz;
+          // 車線を かえて いる ときは すこし ななめ
+          const tilt = dl === 0 ? 0 : Math.sign(dl) * Math.min(0.18, Math.abs(dl) * 0.12);
+          c.fx = fx + fz * tilt;
+          c.fz = fz - fx * tilt;
         }
       }
       c.mesh.position.set(c.x, 0, c.z);
@@ -220,17 +285,17 @@ export class Traffic {
 }
 
 // トラック（向きの ある 長方形）と 車が ぶつかるか
-export function obbHit(x: number, z: number, yaw: number, cars: { x: number; z: number; fx: number; fz: number; len: number }[]): boolean {
+export function obbHit(x: number, z: number, yaw: number, cars: { x: number; z: number; fx: number; fz: number; len: number; hw?: number }[]): boolean {
   const tf = [-Math.sin(yaw), -Math.cos(yaw)];
     const tr = [Math.cos(yaw), -Math.sin(yaw)];
-    const th = [1.02, 3.15];
+    const th = [TRUCK.halfW, TRUCK.halfL];
     for (const c of cars) {
       const dx = c.x - x;
       const dz = c.z - z;
-      if (dx * dx + dz * dz > 64) continue;
+      if (dx * dx + dz * dz > 100) continue;
       const cf = [c.fx, c.fz];
       const cr = [-c.fz, c.fx];
-      const ch = [0.9, c.len / 2];
+      const ch = [c.hw ?? 0.9, c.len / 2];
       const axes = [tr, tf, cr, cf];
       let sep = false;
       for (const a of axes) {

@@ -8,7 +8,7 @@ const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardM
 const ni = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
 
 // ---------------- 乗用車 ----------------
-type CarKind = 'sedan' | 'kei' | 'van' | 'police';
+export type CarKind = 'sedan' | 'kei' | 'van' | 'police' | 'bus';
 const glass = std({ color: '#1b2430', roughness: 0.08, metalness: 0.9 });
 const tire = std({ color: '#151515', roughness: 0.9 });
 // 車の ガラスと タイヤは 1つの 材料（頂点の 色で ぬりわけ）、ライトは 光る 材料 1つ
@@ -47,6 +47,11 @@ const geoCache = new Map<CarKind, { paint: THREE.BufferGeometry; parts: THREE.Bu
 function carGeos(kind: CarKind) {
   let g = geoCache.get(kind);
   if (g) return g;
+  if (kind === 'bus') {
+    g = busGeos();
+    geoCache.set(kind, g);
+    return g;
+  }
   const L = kind === 'kei' ? 3.4 : kind === 'van' ? 4.7 : 4.5;
   const W = kind === 'kei' ? 1.48 : 1.75;
   const bodyH = kind === 'van' ? 1.0 : 0.72;
@@ -68,7 +73,32 @@ function carGeos(kind: CarKind) {
   geoCache.set(kind, g);
   return g;
 }
-export const CAR_LEN: Record<CarKind, number> = { sedan: 4.5, kei: 3.4, van: 4.7, police: 4.5 };
+export const CAR_LEN: Record<CarKind, number> = { sedan: 4.5, kei: 3.4, van: 4.7, police: 4.5, bus: 10.5 };
+export const CAR_HW: Record<CarKind, number> = { sedan: 0.9, kei: 0.78, van: 0.9, police: 0.9, bus: 1.25 };
+
+// 路線バス（白に 青の 線、前に 行き先の 表示）
+function busGeos() {
+  const L = 10.5;
+  const W = 2.45;
+  const body = new RoundedBoxGeometry(W, 2.6, L, 3, 0.22).translate(0, 0.3 + 1.3, 0);
+  const parts: THREE.BufferGeometry[] = [
+    colored(new THREE.BoxGeometry(W + 0.02, 0.95, L - 2.2).translate(0, 2.05, 0.5), '#1b2430'),
+    colored(new THREE.BoxGeometry(W - 0.2, 1.5, 0.06).translate(0, 1.85, -L / 2 - 0.01), '#1b2430'),
+    colored(new THREE.BoxGeometry(W + 0.03, 0.32, L - 0.3).translate(0, 1.15, 0), '#1c7ed6'),
+    colored(new THREE.BoxGeometry(W + 0.03, 0.1, L - 0.3).translate(0, 1.42, 0), '#74c0fc'),
+    // 前の ドア
+    colored(new THREE.BoxGeometry(0.04, 2.0, 1.1).translate(-W / 2 - 0.01, 1.4, -L / 2 + 1.4), '#2b3540'),
+    colored(new THREE.BoxGeometry(0.04, 2.0, 1.1).translate(-W / 2 - 0.01, 1.4, 0.6), '#2b3540'),
+  ];
+  const wheel = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 16).rotateZ(Math.PI / 2);
+  for (const sx of [-1, 1]) for (const z of [-L / 2 + 2.2, L / 2 - 2.6]) parts.push(colored(wheel.clone().translate(sx * (W / 2 - 0.18), 0.5, z), '#141414'));
+  const lights: THREE.BufferGeometry[] = [colored(new THREE.BoxGeometry(1.7, 0.32, 0.05).translate(0, 2.68, -L / 2 - 0.02), '#ffb020')];
+  for (const sx of [-1, 1]) {
+    lights.push(colored(new THREE.BoxGeometry(0.4, 0.2, 0.06).translate(sx * (W / 2 - 0.35), 0.75, -L / 2 - 0.01), '#fff6dc'));
+    lights.push(colored(new THREE.BoxGeometry(0.3, 0.4, 0.06).translate(sx * (W / 2 - 0.3), 1.0, L / 2 + 0.01), '#e3261a'));
+  }
+  return { paint: strip(body), parts: mergeGeometries(parts)!, lights: mergeGeometries(lights)! };
+}
 
 export function carMesh(kind: CarKind, color: string): THREE.Group {
   const g = carGeos(kind);
@@ -137,10 +167,19 @@ export interface Truck {
   mirrorR: THREE.Vector3;
   rear: THREE.Vector3;
 }
-export const TRUCK = { halfL: 3.15, halfW: 1.02, wheelBase: 3.4 };
+export type TruckSize = '2t' | '4t';
+export const TRUCK_DIMS: Record<TruckSize, { halfL: number; halfW: number; wheelBase: number; acc: number }> = {
+  '2t': { halfL: 3.15, halfW: 1.02, wheelBase: 3.4, acc: 1 },
+  '4t': { halfL: 4.05, halfW: 1.12, wheelBase: 4.6, acc: 0.8 },
+};
+// いま 乗っている トラックの 大きさ（のりかえると かわる）
+export const TRUCK = { ...TRUCK_DIMS['2t'] };
 
-export function makeTruck(logo = true): Truck {
+export function makeTruck(logo = true, size: TruckSize = '2t'): Truck {
   const g = new THREE.Group();
+  const ext = size === '4t' ? 1.8 : 0; // 荷台を うしろへ のばす
+  const bw = size === '4t' ? 2.24 : 2.04;
+  const bh = size === '4t' ? 2.45 : 2.1;
   const white = std({ color: '#f2f3f0', metalness: 0.35, roughness: 0.32 });
   const blue = std({ color: '#1d5fb8', metalness: 0.3, roughness: 0.4 });
   const dark = std({ color: '#1c1d20', roughness: 0.7 });
@@ -154,7 +193,7 @@ export function makeTruck(logo = true): Truck {
     return m;
   };
   // シャーシ
-  mesh(new THREE.BoxGeometry(1.2, 0.3, 5.9), dark, 0, 0.62, 0.1);
+  mesh(new THREE.BoxGeometry(1.2, 0.3, 5.9 + ext), dark, 0, 0.62, 0.1 + ext / 2);
   // キャビン（前が -z）
   mesh(new RoundedBoxGeometry(1.94, 1.75, 1.75, 4, 0.2), white, 0, 1.5, -2.25);
   mesh(new THREE.BoxGeometry(1.96, 0.18, 1.6), blue, 0, 1.0, -2.25);
@@ -184,28 +223,30 @@ export function makeTruck(logo = true): Truck {
     mesh(new THREE.BoxGeometry(0.1, 0.48, 0.24), dark, p.x, p.y, p.z);
   }
   // 荷台（箱）
-  const box = mesh(new THREE.BoxGeometry(2.04, 2.1, 4.4), white, 0, 2.0, 0.92);
+  const by = 0.95 + bh / 2;
+  const box = mesh(new THREE.BoxGeometry(bw, bh, 4.4 + ext), white, 0, by, 0.92 + ext / 2);
   box.castShadow = true;
   if (logo) {
     const lt = truckLogoTex();
     lt.anisotropy = 8;
     const lm = std({ map: lt, roughness: 0.35, metalness: 0.2 });
     for (const sx of [-1, 1]) {
-      const p = mesh(new THREE.PlaneGeometry(4.3, 1.6), lm, sx * 1.025, 2.0, 0.92, false);
+      const p = mesh(new THREE.PlaneGeometry(4.3 + ext * 0.6, 1.6 + ext * 0.15), lm, sx * (bw / 2 + 0.005), by, 0.92 + ext / 2, false);
       p.rotation.y = sx * Math.PI / 2;
       if (sx < 0) p.scale.x = 1;
     }
   }
   // うしろの とびら
-  const doors = mesh(new THREE.PlaneGeometry(1.98, 2.0), std({ color: '#e4e6e3', metalness: 0.4, roughness: 0.4 }), 0, 2.0, 3.125, false);
+  const rz = 3.125 + ext;
+  const doors = mesh(new THREE.PlaneGeometry(bw - 0.06, bh - 0.1), std({ color: '#e4e6e3', metalness: 0.4, roughness: 0.4 }), 0, by, rz, false);
   void doors;
-  mesh(new THREE.BoxGeometry(0.03, 2.0, 0.02), dark, 0, 2.0, 3.13, false);
-  for (const sx of [-0.5, 0.5]) mesh(new THREE.BoxGeometry(0.04, 1.8, 0.05), chrome, sx, 2.0, 3.14, false);
+  mesh(new THREE.BoxGeometry(0.03, bh - 0.1, 0.02), dark, 0, by, rz + 0.005, false);
+  for (const sx of [-0.5, 0.5]) mesh(new THREE.BoxGeometry(0.04, bh - 0.3, 0.05), chrome, sx, by, rz + 0.015, false);
   const brakeMat = std({ color: '#6e120d', emissive: '#ff2a1a', emissiveIntensity: 0.2 });
   const reverseMat = std({ color: '#d6d6d6', emissive: '#ffffff', emissiveIntensity: 0 });
   for (const sx of [-1, 1]) {
-    mesh(new THREE.BoxGeometry(0.3, 0.22, 0.05), brakeMat, sx * 0.8, 0.82, 3.13, false);
-    mesh(new THREE.BoxGeometry(0.14, 0.12, 0.05), reverseMat, sx * 0.5, 0.82, 3.13, false);
+    mesh(new THREE.BoxGeometry(0.3, 0.22, 0.05), brakeMat, sx * 0.8, 0.82, 3.13 + ext, false);
+    mesh(new THREE.BoxGeometry(0.14, 0.12, 0.05), reverseMat, sx * 0.5, 0.82, 3.13 + ext, false);
   }
   // タイヤ（前1本、うしろ2本ずつ）
   const tireGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 18).rotateZ(Math.PI / 2);
@@ -222,7 +263,7 @@ export function makeTruck(logo = true): Truck {
     frontWheels.push(fw);
     for (const dx of [0, 0.3]) {
       const rw = new THREE.Mesh(tireGeo, tire);
-      rw.position.set(sx * (0.7 + dx), 0.42, 1.3);
+      rw.position.set(sx * (0.7 + dx), 0.42, 1.3 + (size === '4t' ? 1.2 : 0));
       rw.castShadow = true;
       g.add(rw);
     }
@@ -265,9 +306,15 @@ export function makeTruck(logo = true): Truck {
   headLight.position.set(0, 1.1, -3.2);
   headLight.target.position.set(0, 0, -30);
   g.add(headLight, headLight.target);
+  // まんなかが 原点に なるように ずらす
+  const shift = -ext / 2;
+  for (const ch of g.children) ch.position.z += shift;
+  const eye = new THREE.Vector3(0.45, 2.06, -2.42 + shift);
+  mirrorL.z += shift;
+  mirrorR.z += shift;
   return {
     group: g, cockpit, wheel, frontWheels, headLight, brakeMat, reverseMat, blinkMats: { L: blinkL, R: blinkR },
-    eye: new THREE.Vector3(0.45, 2.06, -2.42), mirrorL, mirrorR, rear: new THREE.Vector3(0, 3.05, 3.15),
+    eye, mirrorL, mirrorR, rear: new THREE.Vector3(0, 0.95 + bh + 0.0, 3.15 + ext + shift),
   };
 }
 
