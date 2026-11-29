@@ -2,8 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { CROSS_Z, HWY_Y, STOP, Z_MAX, Z_MIN, type City } from './city';
-import { truckLogoTex, rng } from './tex';
+import { truckLogoTex } from './tex';
 
 const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
 const ni = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
@@ -12,9 +11,14 @@ const ni = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
 type CarKind = 'sedan' | 'kei' | 'van' | 'police';
 const glass = std({ color: '#1b2430', roughness: 0.08, metalness: 0.9 });
 const tire = std({ color: '#151515', roughness: 0.9 });
-const headMat = std({ color: '#f4f1e6', emissive: '#fff4d6', emissiveIntensity: 0.15 });
-const tailMat = std({ color: '#7a1410', emissive: '#ff2a1a', emissiveIntensity: 0.25 });
-export const carLights = { head: headMat, tail: tailMat };
+// 車の ガラスと タイヤは 1つの 材料（頂点の 色で ぬりわけ）、ライトは 光る 材料 1つ
+const partsMat = std({ vertexColors: true, roughness: 0.25, metalness: 0.6 });
+const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+export const carLights = {
+  set(night: boolean) {
+    lightMat.color.setScalar(night ? 1.8 : 0.9);
+  },
+};
 const paints = new Map<string, THREE.MeshStandardMaterial>();
 const paint = (c: string) => {
   let m = paints.get(c);
@@ -24,7 +28,22 @@ const paint = (c: string) => {
   }
   return m;
 };
-const geoCache = new Map<CarKind, { body: THREE.BufferGeometry; cab: THREE.BufferGeometry; win: THREE.BufferGeometry; wheels: THREE.BufferGeometry; head: THREE.BufferGeometry; tail: THREE.BufferGeometry }>();
+function colored(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
+  const n = ni(g);
+  const col = new THREE.Color(hex);
+  const arr = new Float32Array(n.getAttribute('position').count * 3);
+  for (let i = 0; i < arr.length; i += 3) col.toArray(arr, i);
+  n.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) n.deleteAttribute(k);
+  if (!n.getAttribute('uv')) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.getAttribute('position').count * 2), 2));
+  return n;
+}
+const strip = (g: THREE.BufferGeometry) => {
+  const n = ni(g);
+  for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k);
+  return n;
+};
+const geoCache = new Map<CarKind, { paint: THREE.BufferGeometry; parts: THREE.BufferGeometry; lights: THREE.BufferGeometry }>();
 function carGeos(kind: CarKind) {
   let g = geoCache.get(kind);
   if (g) return g;
@@ -37,15 +56,15 @@ function carGeos(kind: CarKind) {
   const body = new RoundedBoxGeometry(W, bodyH, L, 3, 0.18).translate(0, 0.35 + bodyH / 2, 0);
   const cab = new RoundedBoxGeometry(W - 0.12, cabH, cabL, 3, 0.16).translate(0, 0.35 + bodyH + cabH / 2 - 0.04, cabZ);
   const win = new RoundedBoxGeometry(W - 0.08, cabH * 0.62, cabL - 0.18, 2, 0.1).translate(0, 0.35 + bodyH + cabH * 0.45, cabZ);
-  const wheel = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 16).rotateZ(Math.PI / 2);
-  const wl: THREE.BufferGeometry[] = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) wl.push(ni(wheel.clone().translate(sx * (W / 2 - 0.1), 0.33, sz * (L / 2 - 0.8))));
-  const lamp = (z: number) => {
-    const ls: THREE.BufferGeometry[] = [];
-    for (const sx of [-1, 1]) ls.push(ni(new THREE.BoxGeometry(0.38, 0.14, 0.06).translate(sx * (W / 2 - 0.3), 0.35 + bodyH * 0.72, z)));
-    return mergeGeometries(ls)!;
-  };
-  g = { body: ni(body), cab: ni(cab), win: ni(win), wheels: mergeGeometries(wl)!, head: lamp(-L / 2 - 0.01), tail: lamp(L / 2 + 0.01) };
+  const wheel = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14).rotateZ(Math.PI / 2);
+  const parts: THREE.BufferGeometry[] = [colored(win, '#1b2430')];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(colored(wheel.clone().translate(sx * (W / 2 - 0.1), 0.33, sz * (L / 2 - 0.8)), '#141414'));
+  const lights: THREE.BufferGeometry[] = [];
+  for (const sx of [-1, 1]) {
+    lights.push(colored(new THREE.BoxGeometry(0.38, 0.14, 0.06).translate(sx * (W / 2 - 0.3), 0.35 + bodyH * 0.72, -L / 2 - 0.01), '#fff6dc'));
+    lights.push(colored(new THREE.BoxGeometry(0.38, 0.14, 0.06).translate(sx * (W / 2 - 0.3), 0.35 + bodyH * 0.72, L / 2 + 0.01), '#e3261a'));
+  }
+  g = { paint: mergeGeometries([strip(body), strip(cab)])!, parts: mergeGeometries(parts)!, lights: mergeGeometries(lights)! };
   geoCache.set(kind, g);
   return g;
 }
@@ -61,25 +80,46 @@ export function carMesh(kind: CarKind, color: string): THREE.Group {
     return m;
   };
   if (kind === 'police') {
-    add(g.body, paint('#16181c'));
-    add(g.cab, paint('#f4f4f2'));
+    add(g.paint, paint('#16181c'));
     const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.16, 0.36), std({ color: '#5a0a08', emissive: '#ff1a10', emissiveIntensity: 0 }));
     bar.position.set(0, 0.35 + 0.72 + 0.62 + 0.04, 0.2);
     bar.name = 'bar';
     grp.add(bar);
-    // 白い ドア
+    const top = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.6, 2.4), paint('#f4f4f2'));
+    top.position.set(0, 1.36, 0.2);
     const door = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.42, 1.9), paint('#f4f4f2'));
     door.position.set(0, 0.8, 0.1);
-    grp.add(door);
-  } else {
-    add(g.body, paint(color));
-    add(g.cab, paint(color));
-  }
-  add(g.win, glass, false);
-  add(g.wheels, tire);
-  add(g.head, headMat, false);
-  add(g.tail, tailMat, false);
+    grp.add(top, door);
+  } else add(g.paint, paint(color));
+  add(g.parts, partsMat);
+  add(g.lights, lightMat, false);
   return grp;
+}
+
+// 動かない ものを、材料ごとに 1つに まとめる（とまっている トラックなど）
+export function freeze(group: THREE.Object3D): THREE.Group {
+  group.updateMatrixWorld(true);
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return;
+    for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) return;
+    const g = strip(m.geometry.clone()).applyMatrix4(m.matrixWorld);
+    if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    const arr = byMat.get(m.material) ?? [];
+    arr.push(g);
+    byMat.set(m.material, arr);
+  });
+  const out = new THREE.Group();
+  for (const [mat, geos] of byMat) {
+    const g = mergeGeometries(geos);
+    if (!g) continue;
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    out.add(mesh);
+  }
+  return out;
 }
 
 // ---------------- トラック（2トンの 箱車） ----------------
@@ -231,118 +271,3 @@ export function makeTruck(logo = true): Truck {
   };
 }
 
-// ---------------- まわりの 車 ----------------
-interface Lane {
-  axis: 'x' | 'z';
-  fixed: number;
-  dir: 1 | -1;
-  from: number;
-  to: number;
-  stop?: number;
-  sig?: 'main' | 'cross';
-  vmax: number;
-  y: number;
-}
-interface Car {
-  mesh: THREE.Group;
-  lane: Lane;
-  s: number;
-  v: number;
-  len: number;
-}
-export interface Obstacle {
-  x: number;
-  z: number;
-}
-
-export class Traffic {
-  cars: Car[] = [];
-  private lanes: Lane[];
-  constructor(scene: THREE.Scene, city: City) {
-    const r = rng(77);
-    const COLORS = ['#f4f4f2', '#f4f4f2', '#1a1b1e', '#b8bcc2', '#8a8f96', '#a3241f', '#1f4e8c', '#d7cdb8', '#2d5a3d', '#e7c93a', '#7fb3d5'];
-    this.lanes = [
-      { axis: 'z', fixed: -4.9, dir: -1, from: Z_MAX - 5, to: Z_MIN + 5, stop: STOP.north, sig: 'main', vmax: 12, y: 0 },
-      { axis: 'z', fixed: -1.6, dir: -1, from: Z_MAX - 5, to: Z_MIN + 5, stop: STOP.north, sig: 'main', vmax: 13, y: 0 },
-      { axis: 'z', fixed: 1.6, dir: 1, from: Z_MIN + 5, to: Z_MAX - 5, stop: STOP.south, sig: 'main', vmax: 13, y: 0 },
-      { axis: 'z', fixed: 4.9, dir: 1, from: Z_MIN + 5, to: Z_MAX - 5, stop: STOP.south, sig: 'main', vmax: 12, y: 0 },
-      { axis: 'x', fixed: CROSS_Z - 1.75, dir: 1, from: -295, to: 295, stop: STOP.east, sig: 'cross', vmax: 10, y: 0 },
-      { axis: 'x', fixed: CROSS_Z + 1.75, dir: -1, from: 295, to: -295, stop: STOP.west, sig: 'cross', vmax: 10, y: 0 },
-      ...city.hwyLanes.map((h) => ({ axis: 'x' as const, fixed: h.z, dir: h.dir, from: h.dir > 0 ? -495 : 495, to: h.dir > 0 ? 495 : -495, vmax: 22, y: HWY_Y })),
-    ];
-    const counts = [5, 4, 4, 5, 3, 3, 3, 2, 2, 3];
-    this.lanes.forEach((lane, i) => {
-      const n = counts[i];
-      const span = Math.abs(lane.to - lane.from);
-      for (let k = 0; k < n; k++) {
-        const kind = r() < 0.2 ? 'kei' : r() < 0.25 ? 'van' : 'sedan';
-        const mesh = carMesh(kind, COLORS[Math.floor(r() * COLORS.length)]);
-        scene.add(mesh);
-        const s = lane.from + lane.dir * (span * (k + r() * 0.5)) / n;
-        this.cars.push({ mesh, lane, s, v: lane.vmax * 0.8, len: CAR_LEN[kind] });
-      }
-    });
-  }
-
-  // 信号 main / cross ： 'g' | 'y' | 'r'
-  update(dt: number, sig: { main: string; cross: string }, obstacles: Obstacle[]): void {
-    for (const c of this.cars) {
-      const L = c.lane;
-      // 前の 車・トラックとの きょり
-      let gap = 1e9;
-      for (const o of this.cars) {
-        if (o === c || o.lane !== L) continue;
-        const d = (o.s - c.s) * L.dir - (o.len + c.len) / 2;
-        if (d > -1 && d < gap) gap = d;
-      }
-      const px = L.axis === 'z' ? L.fixed : c.s;
-      const pz = L.axis === 'z' ? c.s : L.fixed;
-      if (L.y === 0)
-        for (const o of obstacles) {
-          const along = L.axis === 'z' ? (o.z - pz) * L.dir : (o.x - px) * L.dir;
-          const lat = L.axis === 'z' ? Math.abs(o.x - px) : Math.abs(o.z - pz);
-          if (along > 0 && lat < 2.4) gap = Math.min(gap, along - c.len / 2 - 3.4);
-        }
-      // 信号
-      if (L.stop !== undefined && L.sig) {
-        const st = L.sig === 'main' ? sig.main : sig.cross;
-        const d = (L.stop - c.s) * L.dir - c.len / 2 - 0.5;
-        if (st !== 'g' && d > -0.5 && d < 60 && !(st === 'y' && d < c.v * c.v / 8)) gap = Math.min(gap, d);
-      }
-      const want = Math.min(L.vmax, Math.sqrt(Math.max(0, 2 * 4 * (gap - 2))));
-      c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));
-      if (gap < 0.3) c.v = Math.min(c.v, 0);
-      c.v = Math.max(0, c.v);
-      c.s += c.v * L.dir * dt;
-      if ((c.s - L.to) * L.dir > 0) {
-        // はしまで いったら、はじめに もどる（前が あいている とき）
-        const blocked = this.cars.some((o) => o !== c && o.lane === L && Math.abs(o.s - L.from) < 12);
-        if (!blocked) c.s = L.from;
-        else c.s = L.to;
-      }
-      const x = L.axis === 'z' ? L.fixed : c.s;
-      const z = L.axis === 'z' ? c.s : L.fixed;
-      c.mesh.position.set(x, L.y, z);
-      c.mesh.rotation.y = L.axis === 'z' ? (L.dir < 0 ? 0 : Math.PI) : L.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
-    }
-  }
-
-  // トラックが ぶつかるか
-  hits(x: number, z: number, cosY: number, sinY: number): boolean {
-    for (const c of this.cars) {
-      if (c.lane.y !== 0) continue;
-      const dx = c.mesh.position.x - x;
-      const dz = c.mesh.position.z - z;
-      if (dx * dx + dz * dz > 100) continue;
-      // トラックの 向きで 見た きょり
-      const fwd = -(dx * -sinY + dz * -cosY) * -1;
-      const side = dx * cosY - dz * sinY;
-      const carHalfL = c.len / 2;
-      const along = c.lane.axis === 'z' ? Math.abs(cosY) : Math.abs(sinY);
-      const reachF = 3.15 + carHalfL * along + 0.9 * (1 - along);
-      const reachS = 1.0 + 0.9 * along + carHalfL * (1 - along);
-      if (Math.abs(fwd) < reachF && Math.abs(side) < reachS) return true;
-    }
-    return false;
-  }
-}

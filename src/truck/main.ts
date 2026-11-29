@@ -1,9 +1,11 @@
-// こしがや運送 にっぽん便 ── 本物らしさの 見本
+// こしがや運送 にっぽん便
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Sound } from './audio';
-import { buildCity, CROSS_HW, CROSS_Z, MAIN_HW, STOP, type Rect } from './city';
-import { carLights, carMesh, makeTruck, TRUCK, Traffic, type Obstacle } from './vehicles';
+import { findRoute, guide, MapView, nearestEdge, type Route } from './navi';
+import { Traffic, type Obstacle } from './traffic';
+import { carLights, carMesh, freeze, makeTruck, TRUCK } from './vehicles';
+import { buildWorld, type Axis, type Place, type RNode } from './world';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const view = $('view');
@@ -37,25 +39,24 @@ scene.add(sun, sun.target);
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT: THREE.WebGLRenderTarget | null = null;
 
-const city = buildCity(scene, aniso);
+const world = buildWorld(scene, aniso);
 const truck = makeTruck();
 truck.cockpit.traverse((o) => o.layers.set(1));
 scene.add(truck.group);
-// センターに とまっている 仲間の トラック
-for (const z of [177, 209]) {
+// センターに とまっている 仲間の トラック（1ばんと 4ばん）
+for (const k of [0, 3]) {
   const t = makeTruck();
   t.group.remove(t.headLight, t.headLight.target);
   t.cockpit.visible = false;
-  t.group.position.set(-51.5, 0, z);
-  t.group.rotation.y = -Math.PI / 2;
-  scene.add(t.group);
+  t.group.position.set(world.depot[k].spot.cx, 0, world.depot[k].spot.cz);
+  t.group.rotation.y = Math.PI / 2;
+  scene.add(freeze(t.group));
 }
-const traffic = new Traffic(scene, city);
+const traffic = new Traffic(scene, world, 30, world.start.x, world.start.z);
 const police = carMesh('police', '#fff');
 police.visible = false;
 scene.add(police);
-const policeBar = police.getObjectByName('bar') as THREE.Mesh;
-const barMat = policeBar.material as THREE.MeshStandardMaterial;
+const barMat = (police.getObjectByName('bar') as THREE.Mesh).material as THREE.MeshStandardMaterial;
 
 // 夜の 街灯（近くの 4本だけ 本当に 光らせる）
 const streetLights = Array.from({ length: 4 }, () => {
@@ -95,7 +96,6 @@ const elB = $('backmon');
 let W = 1;
 let H = 1;
 type R4 = { x: number; y: number; w: number; h: number };
-const rects: { L: R4; R: R4; B: R4 } = { L: { x: 0, y: 0, w: 1, h: 1 }, R: { x: 0, y: 0, w: 1, h: 1 }, B: { x: 0, y: 0, w: 1, h: 1 } };
 function place(el: HTMLElement, q: THREE.Mesh, r: R4, rt: THREE.WebGLRenderTarget, c: THREE.PerspectiveCamera): void {
   Object.assign(el.style, { left: `${r.x - 5}px`, top: `${r.y - 5}px`, width: `${r.w + 10}px`, height: `${r.h + 10}px` });
   q.position.set(r.x + r.w / 2, -(r.y + r.h / 2), 0);
@@ -110,7 +110,6 @@ function layout(): void {
   H = view.clientHeight;
   renderer.setSize(W, H, false);
   cam.aspect = W / H;
-  // よこの 見える はばを 80° くらいに そろえる（たて長でも せまく ならない）
   const hf = THREE.MathUtils.degToRad(camMode === 0 ? 76 : 68);
   cam.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hf / 2) / cam.aspect)), 45, 98);
   cam.updateProjectionMatrix();
@@ -119,14 +118,13 @@ function layout(): void {
   oCam.updateProjectionMatrix();
   const mw = THREE.MathUtils.clamp(W * 0.2, 66, 130);
   const mh = mw * 1.3;
-  rects.L = { x: 10, y: H * 0.5 - mh * 0.35, w: mw, h: mh };
-  rects.R = { x: W - 10 - mw, y: H * 0.5 - mh * 0.35, w: mw, h: mh };
+  const my = Math.min(H * 0.7 - mh * 0.5, H - mh - 14);
+  place(elL, qL, { x: 10, y: my, w: mw, h: mh }, rtL, mirL);
+  place(elR, qR, { x: W - 10 - mw, y: my, w: mw, h: mh }, rtR, mirR);
   const bw = Math.min(W * 0.52, 340);
   const bh = bw * 0.62;
-  rects.B = { x: (W - bw) / 2, y: H - bh - 10, w: bw, h: bh };
-  place(elL, qL, rects.L, rtL, mirL);
-  place(elR, qR, rects.R, rtR, mirR);
-  place(elB, qB, rects.B, rtB, rearCam);
+  place(elB, qB, { x: (W - bw) / 2, y: H - bh - 10, w: bw, h: bh }, rtB, rearCam);
+  if (map.open) map.show();
 }
 
 // ---------------- 時間（昼・夕方・夜） ----------------
@@ -136,6 +134,7 @@ const TIMES = [
   { name: '夜', el: -14, az: -2.4, sunC: '#8aa4d6', sunI: 0.16, hemi: 0.05, env: 0.06, exp: 0.6, fog: '#070b16', fn: 40, ff: 380, night: 1, turb: 2, ray: 0.6 },
 ];
 let timeIdx = 0;
+let lights = false;
 const sunDir = new THREE.Vector3();
 function applyTime(i: number): void {
   timeIdx = i;
@@ -148,7 +147,6 @@ function applyTime(i: number): void {
   u.mieCoefficient.value = 0.004;
   u.mieDirectionalG.value = 0.82;
   u.sunPosition.value.copy(sunDir);
-  // 環境の 光（空から 作る）
   const envScene = new THREE.Scene();
   const es = new Sky();
   es.scale.setScalar(1000);
@@ -163,71 +161,63 @@ function applyTime(i: number): void {
   sun.color.set(t.sunC);
   sun.intensity = t.sunI;
   hemi.intensity = t.hemi;
-  (scene.fog as THREE.Fog).color.set(t.fog);
-  (scene.fog as THREE.Fog).near = t.fn;
-  (scene.fog as THREE.Fog).far = t.ff;
+  const fog = scene.fog as THREE.Fog;
+  fog.color.set(t.fog);
+  fog.near = t.fn;
+  fog.far = t.ff;
   renderer.toneMappingExposure = t.exp;
-  city.setNight(t.night);
+  world.setNight(t.night);
   for (const l of streetLights) l.intensity = t.night > 0.5 ? 110 * t.night : 0;
   truck.headLight.intensity = t.night > 0.9 ? 320 : t.night > 0.5 ? 160 : 0;
-  carLights.head.emissiveIntensity = t.night > 0.5 ? 3 : 0.15;
-  carLights.tail.emissiveIntensity = t.night > 0.5 ? 1.6 : 0.25;
+  carLights.set(t.night > 0.5);
   $('bTime').textContent = t.name;
-  if (t.night > 0.9 && !lights) toast('夜に なったよ<small>ヘッドライトが ついたよ</small>', 2.5);
   lights = t.night > 0.5;
 }
-let lights = false;
 
 // ---------------- トラックの 状態 ----------------
 type Gear = 'P' | 'R' | 'D';
-const T = { x: -4.9, z: 215, yaw: 0, v: 0, gear: 'P' as Gear, wheelDeg: 0, acc: false, brk: false, blink: null as null | 'L' | 'R', blinkT: 0, blinkYaw: 0, shake: 0, odo: 12873.4 };
+const T = { x: world.start.x, z: world.start.z, yaw: world.start.yaw, v: 0, gear: 'P' as Gear, wheelDeg: 0, acc: false, brk: false, blink: null as null | 'L' | 'R', blinkT: 0, blinkYaw: 0, shake: 0, odo: 12873.4 };
 const keys: Record<string, boolean> = {};
 let camMode = 0; // 0 運転席 1 うしろから
 const sound = new Sound();
 let started = false;
 
-const drivable: Rect[] = city.drivable;
-function inside(x: number, z: number): boolean {
-  const tol = 0.35;
-  return drivable.some(([x0, z0, x1, z1]) => x >= x0 - tol && x <= x1 + tol && z >= z0 - tol && z <= z1 + tol);
-}
 function footprintOk(x: number, z: number, yaw: number): boolean {
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [-1, 0], [1, 0]]) {
     const lx = sx * TRUCK.halfW;
     const lz = sz * TRUCK.halfL;
-    // ローカル(x,z) → ワールド： 右 = (cos, -sin)、前(-z) = (-sin, -cos)
-    const wx = x + lx * c + lz * s;
-    const wz = z - lx * s + lz * c;
-    if (!inside(wx, wz)) return false;
+    if (!world.drivable(x + lx * c + lz * s, z - lx * s + lz * c)) return false;
   }
   return true;
 }
-
-// ---------------- 信号 ----------------
-let sigT = 2;
-const sig = { main: 'g', cross: 'r' };
-function updateSignals(dt: number): void {
-  sigT = (sigT + dt) % 46;
-  const t = sigT;
-  sig.main = t < 20 ? 'g' : t < 23 ? 'y' : 'r';
-  sig.cross = t >= 25 && t < 41 ? 'g' : t >= 41 && t < 44 ? 'y' : 'r';
-  city.setSignals(sig.main as 'g', sig.cross as 'g');
+// トラックの 四すみ
+function corners(): [number, number][] {
+  const c = Math.cos(T.yaw);
+  const s = Math.sin(T.yaw);
+  return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => [T.x + sx * TRUCK.halfW * c + sz * TRUCK.halfL * s, T.z - sx * TRUCK.halfW * s + sz * TRUCK.halfL * c]);
 }
 
-// トラックが いま どの 信号に むかっているか
-function approach(): { sig: 'main' | 'cross'; dist: number } | null {
+// ---------------- 信号を まもれたか ----------------
+function signalAhead(): { node: RNode; axis: Axis; dist: number } | null {
+  const ne = nearestEdge(world, T.x, T.z);
+  const e = ne.e;
+  if (ne.d > e.hw + 1) return null;
+  const A = world.nodes[e.a];
+  const B = world.nodes[e.b];
   const fx = -Math.sin(T.yaw);
   const fz = -Math.cos(T.yaw);
-  if (Math.abs(T.x) < MAIN_HW + 0.5 && fz < -0.7 && T.z > CROSS_Z) return { sig: 'main', dist: T.z - TRUCK.halfL - STOP.north };
-  if (Math.abs(T.x) < MAIN_HW + 0.5 && fz > 0.7 && T.z < CROSS_Z) return { sig: 'main', dist: STOP.south - (T.z + TRUCK.halfL) };
-  if (Math.abs(T.z - CROSS_Z) < CROSS_HW + 0.5 && fx > 0.7 && T.x < 0) return { sig: 'cross', dist: STOP.east - (T.x + TRUCK.halfL) };
-  if (Math.abs(T.z - CROSS_Z) < CROSS_HW + 0.5 && fx < -0.7 && T.x > 0) return { sig: 'cross', dist: T.x - TRUCK.halfL - STOP.west };
-  return null;
+  const along = ((B.x - A.x) * fx + (B.z - A.z) * fz) / e.len;
+  if (Math.abs(along) < 0.75) return null;
+  const n = along > 0 ? B : A;
+  if (!n.sig) return null;
+  const c = e.axis === 'z' ? n.z : n.x;
+  const tc = e.axis === 'z' ? T.z : T.x;
+  return { node: n, axis: e.axis, dist: Math.abs(c - tc) - TRUCK.halfL - world.stopOffset(n, e.axis) };
 }
-let prevDist: number | null = null;
-let praised = false;
+let prevSig: { node: RNode; dist: number } | null = null;
+let praisedNode: RNode | null = null;
 
 // ---------------- パトカー ----------------
 const trail: THREE.Vector3[] = [];
@@ -238,6 +228,7 @@ function policeStart(): void {
   P.idx = Math.max(0, trail.length - 1 - 80);
   P.t = 0;
   police.visible = true;
+  job.signalOk = false;
   sound.setSiren(true);
   toast('パトカーが きたよ！<small>赤信号で すすんじゃった。はしに よって とまろう</small>', 4);
 }
@@ -247,7 +238,7 @@ function updatePolice(dt: number): void {
   barMat.emissiveIntensity = Math.floor(P.t * 6) % 2 ? 4 : 0.2;
   const last = trail.length - 1;
   if (P.state === 'chase') {
-    const keep = last - 16; // 10m くらい うしろ
+    const keep = last - 16;
     const spd = THREE.MathUtils.clamp(Math.abs(T.v) + 6, 6, 22);
     P.idx = Math.min(keep, P.idx + (spd * dt) / 0.6);
     const near = (last - P.idx) * 0.6;
@@ -285,10 +276,9 @@ function toast(html: string, sec: number): void {
   toastTimer = window.setTimeout(() => t.classList.remove('on'), sec * 1000);
 }
 
-// 本物っぽい メーター（スピード・回転・ギア・きょり）
+// 本物っぽい メーター
 function buildCluster(): void {
-  const ns = 'http://www.w3.org/2000/svg';
-  const dial = (cx: number, cy: number, r: number, max: number, step: number, minor: number, label: string, unit: string, red?: number) => {
+  const dial = (cx: number, cy: number, r: number, max: number, step: number, minor: number, unit: string, red?: number) => {
     let s = `<circle cx="${cx}" cy="${cy}" r="${r + 7}" fill="url(#chrome)"/><circle cx="${cx}" cy="${cy}" r="${r + 3}" fill="#07080a"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#face)"/>`;
     const ang = (v: number) => -120 + (240 * v) / max;
     if (red !== undefined) {
@@ -308,10 +298,9 @@ function buildCluster(): void {
       }
     }
     s += `<text x="${cx}" y="${cy + r * 0.42}" text-anchor="middle" font-size="9" fill="#9aa3ad">${unit}</text>`;
-    s += `<text x="${cx}" y="${cy - r * 0.36}" text-anchor="middle" font-size="8" fill="#6b7480">${label}</text>`;
     return s;
   };
-  const svg = `<svg xmlns="${ns}" viewBox="0 0 360 136">
+  $('cluster').innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 136">
   <defs>
     <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d7dbe0"/><stop offset=".5" stop-color="#6b7178"/><stop offset="1" stop-color="#2a2d33"/></linearGradient>
     <radialGradient id="face" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#1b1e24"/><stop offset="1" stop-color="#0a0b0e"/></radialGradient>
@@ -319,8 +308,8 @@ function buildCluster(): void {
     <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,.14)"/><stop offset=".5" stop-color="rgba(255,255,255,0)"/></linearGradient>
   </defs>
   <path d="M8 134 Q10 14 70 8 L290 8 Q350 14 352 134Z" fill="url(#hood)" stroke="#3b3f47" stroke-width="2"/>
-  ${dial(96, 74, 50, 4, 1, 0.5, '', '×1000rpm', 3.2)}
-  ${dial(222, 72, 60, 120, 20, 10, '', 'km/h')}
+  ${dial(96, 74, 50, 4, 1, 0.5, '×1000rpm', 3.2)}
+  ${dial(222, 72, 60, 120, 20, 10, 'km/h')}
   <g id="tachN"><path d="M-2.5 6 L0 -44 L2.5 6Z" fill="#ff7a1a"/></g>
   <g id="speedN"><path d="M-3 8 L0 -54 L3 8Z" fill="#ff7a1a"/></g>
   <circle cx="96" cy="74" r="7" fill="#22252b" stroke="#555" /><circle cx="222" cy="72" r="8" fill="#22252b" stroke="#555"/>
@@ -330,38 +319,37 @@ function buildCluster(): void {
   <g id="arrR" opacity=".15"><path d="M300 22 l-10 -8 v5 h-10 v6 h10 v5z" fill="#3dff8a"/></g>
   <g id="lampHead" opacity=".15"><path d="M28 26 q8 -8 16 0 q-8 8 -16 0z" fill="#3d9bff"/><path d="M47 21 h7 M47 26 h7 M47 31 h7" stroke="#3d9bff" stroke-width="2"/></g>
   <g id="lampP" opacity=".15"><circle cx="40" cy="120" r="9" fill="none" stroke="#ff3b30" stroke-width="2"/><text x="40" y="124" text-anchor="middle" font-size="11" font-weight="800" fill="#ff3b30">P</text></g>
+  <g id="lampCargo" opacity=".15"><rect x="304" y="18" width="22" height="16" rx="2" fill="none" stroke="#ffb020" stroke-width="2"/><path d="M304 24 h22" stroke="#ffb020" stroke-width="2"/></g>
   <rect x="296" y="52" width="40" height="40" rx="6" fill="#0a0b0e" stroke="#3b3f47"/>
   <text id="gearT" x="316" y="81" text-anchor="middle" font-size="26" font-weight="900" fill="#ffb020">P</text>
   <text x="316" y="104" text-anchor="middle" font-size="8" fill="#9aa3ad">ギア</text>
   <rect x="10" y="8" width="340" height="60" rx="30" fill="url(#glass)" pointer-events="none"/>
   </svg>`;
-  $('cluster').innerHTML = svg;
 }
-let clusterEls: { speedN: SVGGElement; tachN: SVGGElement; odo: SVGTextElement; gearT: SVGTextElement; arrL: SVGGElement; arrR: SVGGElement; lampHead: SVGGElement; lampP: SVGGElement } | null = null;
+let cl: Record<string, SVGElement> | null = null;
 let rpmShow = 0;
 function updateCluster(dt: number, blinkOn: boolean): void {
-  if (!clusterEls) {
-    const q = (id: string) => document.getElementById(id) as unknown as SVGGElement;
-    clusterEls = { speedN: q('speedN'), tachN: q('tachN'), odo: q('odo') as unknown as SVGTextElement, gearT: q('gearT') as unknown as SVGTextElement, arrL: q('arrL'), arrR: q('arrR'), lampHead: q('lampHead'), lampP: q('lampP') };
+  if (!cl) {
+    cl = {};
+    for (const id of ['speedN', 'tachN', 'odo', 'gearT', 'arrL', 'arrR', 'lampHead', 'lampP', 'lampCargo']) cl[id] = document.getElementById(id) as unknown as SVGElement;
   }
   const kmh = Math.abs(T.v) * 3.6;
-  const sa = -120 + (240 * Math.min(kmh, 120)) / 120;
-  clusterEls.speedN.setAttribute('transform', `translate(222 72) rotate(${sa})`);
-  // 自動で ギアが 変わる エンジン回転
+  cl.speedN.setAttribute('transform', `translate(222 72) rotate(${-120 + (240 * Math.min(kmh, 120)) / 120})`);
   const bands = [0, 12, 24, 38, 54, 72, 999];
   let gi = 0;
   while (kmh > bands[gi + 1]) gi++;
   const frac = (kmh - bands[gi]) / (bands[gi + 1] - bands[gi]);
   const target = T.gear === 'P' ? 0.75 : 0.75 + Math.min(1, frac) * 1.7 + (T.acc ? 0.45 : 0);
   rpmShow += (target - rpmShow) * Math.min(1, dt * 6);
-  clusterEls.tachN.setAttribute('transform', `translate(96 74) rotate(${-120 + (240 * Math.min(rpmShow, 4)) / 4})`);
-  clusterEls.odo.textContent = String(Math.floor(T.odo)).padStart(6, '0');
-  clusterEls.gearT.textContent = T.gear;
-  clusterEls.gearT.setAttribute('fill', T.gear === 'R' ? '#ff7a3a' : '#ffb020');
-  clusterEls.arrL.setAttribute('opacity', T.blink === 'L' && blinkOn ? '1' : '.15');
-  clusterEls.arrR.setAttribute('opacity', T.blink === 'R' && blinkOn ? '1' : '.15');
-  clusterEls.lampHead.setAttribute('opacity', lights ? '1' : '.15');
-  clusterEls.lampP.setAttribute('opacity', T.gear === 'P' ? '1' : '.15');
+  cl.tachN.setAttribute('transform', `translate(96 74) rotate(${-120 + (240 * Math.min(rpmShow, 4)) / 4})`);
+  cl.odo.textContent = String(Math.floor(T.odo)).padStart(6, '0');
+  cl.gearT.textContent = T.gear;
+  cl.gearT.setAttribute('fill', T.gear === 'R' ? '#ff7a3a' : '#ffb020');
+  cl.arrL.setAttribute('opacity', T.blink === 'L' && blinkOn ? '1' : '.15');
+  cl.arrR.setAttribute('opacity', T.blink === 'R' && blinkOn ? '1' : '.15');
+  cl.lampHead.setAttribute('opacity', lights ? '1' : '.15');
+  cl.lampP.setAttribute('opacity', T.gear === 'P' ? '1' : '.15');
+  cl.lampCargo.setAttribute('opacity', job.phase === 'deliver' ? '1' : '.15');
 }
 
 // ---------------- そうさ ----------------
@@ -393,15 +381,11 @@ wheelEl.addEventListener('pointermove', (e) => {
 const wheelUp = (e: PointerEvent) => {
   if (!wheelHeld) return;
   wheelHeld = false;
-  // まん中を ちょんと おしたら クラクション
   const r = wheelEl.getBoundingClientRect();
-  const dx = e.clientX - (r.left + r.width / 2);
-  const dy = e.clientY - (r.top + r.height / 2);
-  if (wheelMoved < 0.08 && Math.hypot(dx, dy) < r.width * 0.2) sound.horn();
+  if (wheelMoved < 0.08 && Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * 0.2) sound.horn();
 };
 wheelEl.addEventListener('pointerup', wheelUp);
 wheelEl.addEventListener('pointercancel', wheelUp);
-
 const pedal = (id: string, key: 'acc' | 'brk') => {
   const el = $(id);
   const set = (v: boolean) => {
@@ -418,7 +402,6 @@ const pedal = (id: string, key: 'acc' | 'brk') => {
 };
 const setAcc = pedal('acc', 'acc');
 const setBrk = pedal('brake', 'brk');
-
 function setGear(g: Gear): void {
   if (g === T.gear) return;
   if (Math.abs(T.v) > 0.6) {
@@ -430,7 +413,7 @@ function setGear(g: Gear): void {
   document.querySelectorAll<HTMLButtonElement>('.gears button').forEach((b) => b.classList.toggle('on', b.dataset.g === g));
   elB.hidden = g !== 'R';
   truck.reverseMat.emissiveIntensity = g === 'R' ? 2.5 : 0;
-  if (g === 'R') toast('バックモニターを 見てね<small>うしろに 気を つけて</small>', 1.8);
+  if (g === 'P') checkParked();
 }
 document.querySelectorAll<HTMLButtonElement>('.gears button').forEach((b) => b.addEventListener('click', () => setGear(b.dataset.g as Gear)));
 function setBlink(side: 'L' | 'R'): void {
@@ -444,7 +427,6 @@ function setBlink(side: 'L' | 'R'): void {
 }
 $('wL').addEventListener('click', () => setBlink('L'));
 $('wR').addEventListener('click', () => setBlink('R'));
-$('bNavi').addEventListener('click', () => toast('ナビ（大きな 地図）<small>ゲームで 作ります。ここでは 矢印の 案内だけ</small>', 2.6));
 $('bView').addEventListener('click', () => {
   camMode = 1 - camMode;
   $('bView').textContent = camMode === 0 ? 'うしろから' : '運転席';
@@ -456,8 +438,8 @@ $('bSnd').addEventListener('click', () => {
   $('bSnd').textContent = sound.muted ? '音 OFF' : '音 ON';
 });
 window.addEventListener('keydown', (e) => {
-  keys[e.key.toLowerCase()] = true;
   const k = e.key.toLowerCase();
+  keys[k] = true;
   if (k === 'arrowup' || k === 'w') setAcc(true);
   if (k === 'arrowdown' || k === 's') setBrk(true);
   if (k === 'p') setGear('P');
@@ -468,6 +450,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'h' || k === ' ') sound.horn();
   if (k === 'v') $('bView').click();
   if (k === 't') $('bTime').click();
+  if (k === 'm') $('bNavi').click();
 });
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
@@ -476,44 +459,199 @@ window.addEventListener('keyup', (e) => {
   if (k === 'arrowdown' || k === 's') setBrk(false);
 });
 
-// ---------------- 案内（見本： 交差点を 右へ、だるまの ひろばまで） ----------------
-const banner = $('banner');
-let ponDone = false;
-let arrived = false;
-function updateBanner(): void {
-  const a = approach();
-  const fz = -Math.cos(T.yaw);
-  let show = false;
-  if (Math.abs(T.x) < MAIN_HW + 1 && T.z > CROSS_Z + 2 && fz < -0.5) {
-    const d = Math.max(0, T.z - CROSS_Z);
-    banner.querySelector('.arr')!.textContent = '→';
-    $('bnText').textContent = 'みぎ';
-    $('bnDist').textContent = `あと ${Math.max(10, Math.round(d / 10) * 10)}m`;
-    show = true;
-    if (d < 80 && !ponDone) {
-      ponDone = true;
-      sound.pon();
-    }
-    if (d > 120) ponDone = false;
-  } else if (Math.abs(T.z - CROSS_Z) < CROSS_HW + 1 && T.x > MAIN_HW && !arrived) {
-    banner.querySelector('.arr')!.textContent = '↑';
-    $('bnText').textContent = 'もうすぐ';
-    $('bnDist').textContent = 'だるまの ひろば';
-    show = true;
-    if (T.x > 12 && T.x < 34 && Math.abs(T.v) < 0.5) {
-      arrived = true;
-      sound.good();
-      toast('だるまの ひろばに ついたよ！<small>（見本：ゲームでは ここで にもつを わたして ハンコ）</small>', 4);
-    }
+// ---------------- セーブ ----------------
+interface SaveData {
+  stamps: Record<string, { n: number; best: number }>;
+  total: number;
+  odo: number;
+}
+const SAVE_KEY = 'ng.truck.v1';
+let save: SaveData = { stamps: {}, total: 0, odo: 12873.4 };
+try {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (raw) save = { ...save, ...JSON.parse(raw) };
+} catch {
+  /* セーブが 使えない ときは そのまま */
+}
+T.odo = save.odo;
+function writeSave(): void {
+  save.odo = T.odo;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch {
+    /* 書けなくても ゲームは つづける */
   }
-  void a;
-  banner.style.display = show ? 'flex' : 'none';
+}
+
+// ---------------- おしごと ----------------
+const CARGO: Record<string, string> = {
+  konbini: 'おにぎりと ジュース',
+  super: 'やさいと くだもの',
+  mall: 'おもちゃと ふく',
+  bakery: 'パンの こむぎこ',
+  daruma: 'だるまの はこ',
+  school: 'きゅうしょくの ぎゅうにゅう',
+  house: 'たっきゅうびんの にもつ',
+  park: 'ボールと なわとび',
+};
+const job = { phase: 'pick' as 'pick' | 'load' | 'deliver' | 'free', place: null as Place | null, dock: null as Place | null, signalOk: true, bumps: 0 };
+let navTarget: Place | null = null;
+let route: Route | null = null;
+
+function openJobs(): void {
+  const list = [...world.places].sort(() => Math.random() - 0.5).slice(0, 3);
+  const el = $('jobs');
+  el.innerHTML = `<div class="jcard"><h2>おしごと を えらんでね</h2><div class="jlist">${list
+    .map((p) => `<button class="job" data-id="${p.id}" style="--c:${p.color}"><b>${p.name}</b><span>${CARGO[p.id] ?? 'にもつ'}</span><em>${save.stamps[p.id] ? `ハンコ ${save.stamps[p.id].n}こ` : 'はじめて'}</em></button>`)
+    .join('')}</div><button class="jfree">じゆうに はしる</button></div>`;
+  el.hidden = false;
+  el.querySelectorAll<HTMLButtonElement>('.job').forEach((b) =>
+    b.addEventListener('click', () => {
+      el.hidden = true;
+      takeJob(world.places.find((p) => p.id === b.dataset.id)!);
+    }),
+  );
+  el.querySelector('.jfree')!.addEventListener('click', () => {
+    el.hidden = true;
+    job.phase = 'free';
+    setTarget(null);
+    toast('じゆうに はしろう！<small>ナビで 行き先を えらべるよ。「おしごと」で もどれる</small>', 3);
+  });
+}
+function takeJob(p: Place): void {
+  job.place = p;
+  job.phase = 'load';
+  job.signalOk = true;
+  job.bumps = 0;
+  const free = world.depot.filter((_, i) => i !== 0 && i !== 3);
+  job.dock = free[Math.floor(Math.random() * free.length)];
+  setTarget(job.dock);
+  toast(`${p.name}へ ${CARGO[p.id]}を とどけよう<small>まず センターの ${job.dock.kana}に <b>バックで</b> つけて、P に してね</small>`, 4.5);
+}
+function setTarget(p: Place | null): void {
+  navTarget = p;
+  map.target = p;
+  route = p ? findRoute(world, T.x, T.z, T.yaw, Math.abs(T.v), p) : null;
+}
+// とまった ところを しらべる
+function inSpot(p: Place): { ok: boolean; back: boolean } {
+  const s = p.spot;
+  const m = 0.6;
+  const ok = corners().every(([x, z]) => x > s.x0 - m && x < s.x1 + m && z > s.z0 - m && z < s.z1 + m);
+  // トラックの うしろ（+z ローカル）の 向き
+  const rx = Math.sin(T.yaw);
+  const rz = Math.cos(T.yaw);
+  const back = rx * s.back[0] + rz * s.back[1] > 0.8;
+  return { ok, back };
+}
+function checkParked(): void {
+  if (job.phase === 'load' && job.dock) {
+    const r = inSpot(job.dock);
+    if (r.ok && r.back) {
+      sound.good();
+      job.phase = 'deliver';
+      setTarget(job.place);
+      toast(`にもつを つみこんだ！<small>${CARGO[job.place!.id]}を ${job.place!.name}へ。ナビの 矢印を 見てね</small>`, 4);
+    } else if (r.ok) toast('バックで つけてね<small>にもつは うしろから つむよ</small>', 2.5);
+    else if (Math.hypot(job.dock.spot.cx - T.x, job.dock.spot.cz - T.z) < 14) toast(`${job.dock.kana}の 白い わくの 中に とめてね`, 2);
+  } else if (job.phase === 'deliver' && job.place) {
+    const r = inSpot(job.place);
+    if (r.ok) deliver(r.back);
+    else if (Math.hypot(job.place.spot.cx - T.x, job.place.spot.cz - T.z) < 16) toast('白い わくの 中に とめてね', 2);
+  }
+}
+function deliver(back: boolean): void {
+  const p = job.place!;
+  const stars = 1 + (back ? 1 : 0) + (job.signalOk ? 1 : 0) + (job.bumps === 0 ? 1 : 0);
+  const st = save.stamps[p.id] ?? { n: 0, best: 0 };
+  st.n++;
+  st.best = Math.max(st.best, stars);
+  save.stamps[p.id] = st;
+  save.total++;
+  writeSave();
+  sound.good();
+  job.phase = 'pick';
+  setTarget(null);
+  const el = $('stamp');
+  el.innerHTML = `<div class="scard"><div class="hanko" style="--c:${p.color}"><span>${p.kana}</span><b>とどけた</b></div>
+    <h2>${p.name}に とどけたよ！</h2>
+    <ul><li class="${'on'}">★ とどけた</li><li class="${back ? 'on' : ''}">★ バックで とめた</li><li class="${job.signalOk ? 'on' : ''}">★ 信号を まもった</li><li class="${job.bumps === 0 ? 'on' : ''}">★ ぶつからなかった</li></ul>
+    <p>ぜんぶで ${save.total}かい とどけたよ</p><button class="snext">つぎの おしごと</button></div>`;
+  el.hidden = false;
+  el.querySelector('.snext')!.addEventListener('click', () => {
+    el.hidden = true;
+    openJobs();
+  });
+}
+function openHanko(): void {
+  const el = $('hankobook');
+  el.innerHTML = `<div class="hcard"><h2>ハンコ帳 <small>ぜんぶで ${save.total}かい</small></h2><div class="hgrid">${world.places
+    .map((p) => {
+      const s = save.stamps[p.id];
+      return `<div class="hcell">${s ? `<div class="hanko small" style="--c:${p.color}"><span>${p.kana}</span><b>${'★'.repeat(s.best)}</b></div><em>${s.n}かい</em>` : '<div class="hempty">？</div><em>まだ</em>'}<small>${p.name}</small></div>`;
+    })
+    .join('')}</div><button class="hclose">とじる</button></div>`;
+  el.hidden = false;
+  el.querySelector('.hclose')!.addEventListener('click', () => (el.hidden = true));
+}
+$('bJob').addEventListener('click', () => {
+  if (job.phase === 'load' || job.phase === 'deliver') toast(`いまの おしごと：${job.place!.name}へ ${CARGO[job.place!.id]}<small>${job.phase === 'load' ? `センターの ${job.dock!.kana}で つみこもう` : 'ナビの 矢印を 見てね'}</small>`, 3);
+  else openJobs();
+});
+$('bHanko').addEventListener('click', openHanko);
+
+// ---------------- ナビ ----------------
+const map = new MapView(view, world, () => [...world.places, ...(job.phase === 'load' && job.dock ? [job.dock] : [])]);
+map.onGo = (p) => {
+  if (job.phase === 'load' || job.phase === 'deliver') {
+    toast(`いまは おしごと中だよ<small>${job.phase === 'load' ? 'センターで つみこもう' : `${job.place!.name}へ とどけよう`}</small>`, 2.5);
+    return;
+  }
+  job.phase = 'free';
+  setTarget(p);
+  toast(`${p.name}へ あんない するよ`, 2);
+};
+$('bNavi').addEventListener('click', () => {
+  if (map.open) map.hide();
+  else {
+    map.truck = { x: T.x, z: T.z, yaw: T.yaw };
+    map.route = route;
+    map.show();
+  }
+});
+const banner = $('banner');
+let routeT = 0;
+let lastPon = '';
+function updateNavi(dt: number): void {
+  routeT -= dt;
+  if (navTarget && routeT <= 0) {
+    routeT = 0.8;
+    route = findRoute(world, T.x, T.z, T.yaw, Math.abs(T.v), navTarget);
+  }
+  if (!navTarget || !route) {
+    banner.style.display = 'none';
+    return;
+  }
+  const ne = nearestEdge(world, T.x, T.z);
+  const g = guide(route, T.x, T.z, T.yaw, ne.d < ne.e.hw + 0.8);
+  (banner.querySelector('.arr') as HTMLElement).textContent = g.arrow;
+  $('bnText').textContent = g.text;
+  $('bnDist').textContent = g.dist !== null ? `あと ${g.dist < 30 ? Math.max(5, Math.round(g.dist / 5) * 5) : Math.round(g.dist / 10) * 10}m` : navTarget.kana;
+  banner.style.display = 'flex';
+  const key = `${g.arrow}${route.pts.length}`;
+  if ((g.arrow === '→' || g.arrow === '←' || g.arrow === '★') && g.dist !== null && g.dist < 80 && lastPon !== key) {
+    lastPon = key;
+    sound.pon();
+  }
+  if (map.open) {
+    map.truck = { x: T.x, z: T.z, yaw: T.yaw };
+    map.route = route;
+  }
 }
 
 // ---------------- うごき ----------------
 let bumpCool = 0;
 function step(dt: number): void {
-  // ハンドル（はなすと 少しずつ まっすぐに もどる）
   if (keys.arrowleft || keys.a) T.wheelDeg = Math.max(-360, T.wheelDeg - 240 * dt);
   else if (keys.arrowright) T.wheelDeg = Math.min(360, T.wheelDeg + 240 * dt);
   else if (!wheelHeld) {
@@ -526,13 +664,12 @@ function step(dt: number): void {
   const delta = steer * 0.62;
   for (const fw of truck.frontWheels) fw.rotation.y = -delta;
 
-  // アクセル・ブレーキ（重い トラックなので ゆっくり）
   const thr = T.acc ? 1 : 0;
   const brk = T.brk ? 1 : 0;
   let a = 0;
   if (T.gear === 'D') {
     a = thr * 1.8 * Math.max(0, 1 - T.v / 23);
-    if (!brk && !thr && T.v < 1.1) a += 0.7 * (1.1 - T.v); // オートマの クリープ
+    if (!brk && !thr && T.v < 1.1) a += 0.7 * (1.1 - T.v);
   } else if (T.gear === 'R') {
     a = -thr * 1.1 * Math.max(0, 1 - -T.v / 4);
     if (!brk && !thr && T.v > -0.7) a -= 0.5 * (0.7 + T.v);
@@ -546,13 +683,12 @@ function step(dt: number): void {
   }
   if (brk && before > 2 && T.v < 0.3 && T.v >= 0) sound.hiss();
 
-  const yawRate = (T.v / TRUCK.wheelBase) * Math.tan(delta);
-  const nyaw = T.yaw - yawRate * dt;
+  const nyaw = T.yaw - (T.v / TRUCK.wheelBase) * Math.tan(delta) * dt;
   const nx = T.x - Math.sin(nyaw) * T.v * dt;
   const nz = T.z - Math.cos(nyaw) * T.v * dt;
   const pHit = police.visible && Math.hypot(police.position.x - nx, police.position.z - nz) < 4;
   bumpCool -= dt;
-  if (footprintOk(nx, nz, nyaw) && !traffic.hits(nx, nz, Math.cos(nyaw), Math.sin(nyaw)) && !pHit) {
+  if (footprintOk(nx, nz, nyaw) && !traffic.hits(nx, nz, nyaw) && !pHit) {
     T.x = nx;
     T.z = nz;
     T.yaw = nyaw;
@@ -563,6 +699,7 @@ function step(dt: number): void {
       toast('ゴツン！<small>ゆっくり 気を つけて</small>', 1.4);
       bumpCool = 1.5;
       T.shake = 0.35;
+      job.bumps++;
     }
     T.v *= -0.12;
   }
@@ -584,32 +721,27 @@ function step(dt: number): void {
     let dy = T.yaw - T.blinkYaw;
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
-    if (Math.abs(dy) > 1.1 && Math.abs(steer) < 0.15) {
-      setBlink(T.blink);
-      $('wL').classList.remove('on');
-      $('wR').classList.remove('on');
-    }
+    if (Math.abs(dy) > 1.1 && Math.abs(steer) < 0.15) setBlink(T.blink);
   } else {
     $('wL').classList.remove('on');
     $('wR').classList.remove('on');
   }
   updateCluster(dt, blinkOn);
 
-  // 信号を まもれたか
-  const ap = approach();
-  if (ap) {
-    const st = ap.sig === 'main' ? sig.main : sig.cross;
-    if (prevDist !== null && prevDist > 0 && ap.dist <= 0 && st === 'r') policeStart();
-    if (st === 'r' && Math.abs(T.v) < 0.3 && ap.dist > 0 && ap.dist < 9 && !praised) {
-      praised = true;
+  // 信号
+  const sa = signalAhead();
+  if (sa) {
+    const l = world.light(sa.node, sa.axis);
+    if (prevSig && prevSig.node === sa.node && prevSig.dist > 0 && sa.dist <= 0 && l === 'r') policeStart();
+    if (l === 'r' && Math.abs(T.v) < 0.3 && sa.dist > 0 && sa.dist < 9 && praisedNode !== sa.node) {
+      praisedNode = sa.node;
       sound.good();
       toast('よく とまれたね！<small>青に なったら しゅっぱつ</small>', 2.2);
     }
-    if (st === 'g') praised = false;
-    prevDist = ap.dist;
-  } else prevDist = null;
+    if (l === 'g' && praisedNode === sa.node) praisedNode = null;
+    prevSig = { node: sa.node, dist: sa.dist };
+  } else prevSig = null;
 
-  // パトカーの ための 走った あと
   const last = trail[trail.length - 1];
   if (!last || Math.hypot(last.x - T.x, last.z - T.z) > 0.6) {
     trail.push(new THREE.Vector3(T.x, 0, T.z));
@@ -619,15 +751,13 @@ function step(dt: number): void {
     }
   }
   updatePolice(dt);
-  updateBanner();
-
+  updateNavi(dt);
   sound.engine(Math.abs(T.v), thr, started);
   sound.reverseBeep(dt, T.gear === 'R' && started);
 }
 
 // ---------------- カメラ ----------------
 const qTmp = new THREE.Quaternion();
-const qPitch = new THREE.Quaternion();
 const chasePos = new THREE.Vector3(T.x, 6, T.z + 14);
 function updateCameras(dt: number, time: number): void {
   const tq = truck.group.quaternion;
@@ -637,8 +767,8 @@ function updateCameras(dt: number, time: number): void {
     cam.layers.enable(1);
     cam.position.copy(truck.eye).applyQuaternion(tq).add(truck.group.position);
     cam.position.y += bob;
-    qPitch.setFromEuler(new THREE.Euler(-0.035, 0, 0));
-    cam.quaternion.copy(tq).multiply(qPitch);
+    qTmp.setFromEuler(new THREE.Euler(-0.035, 0, 0));
+    cam.quaternion.copy(tq).multiply(qTmp);
   } else {
     cam.layers.disable(1);
     const want = new THREE.Vector3(0, 5.6, 15).applyQuaternion(tq).add(truck.group.position);
@@ -656,20 +786,16 @@ function updateCameras(dt: number, time: number): void {
   rearCam.position.copy(truck.rear).applyQuaternion(tq).add(truck.group.position);
   qTmp.setFromEuler(new THREE.Euler(-0.62, Math.PI, 0, 'YXZ'));
   rearCam.quaternion.copy(tq).multiply(qTmp);
-
-  // 影は トラックの まわりだけ
   sun.position.copy(truck.group.position).addScaledVector(sunDir.y > 0.05 ? sunDir : new THREE.Vector3(0.3, 0.8, 0.5).normalize(), 160);
   sun.target.position.copy(truck.group.position);
 }
-
 let lampT = 0;
 function updateStreetLights(dt: number): void {
   lampT -= dt;
   if (lampT > 0 || !lights) return;
   lampT = 0.4;
   const p = truck.group.position;
-  const near = [...city.lampPos].sort((a, b) => a.distanceToSquared(p) - b.distanceToSquared(p)).slice(0, streetLights.length);
-  near.forEach((pos, i) => streetLights[i].position.copy(pos));
+  [...world.lampPos].sort((a, b) => a.distanceToSquared(p) - b.distanceToSquared(p)).slice(0, streetLights.length).forEach((pos, i) => streetLights[i].position.copy(pos));
 }
 
 // ---------------- まわす ----------------
@@ -677,6 +803,7 @@ let frame = 0;
 let slowT = 0;
 let lowQ = false;
 let ft = 16;
+let saveT = 0;
 const timer = new THREE.Timer();
 timer.connect(document);
 function setLowQuality(): void {
@@ -698,20 +825,25 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(Math.max(timer.getDelta(), 0), 0.05);
   const time = timer.getElapsed();
   frame++;
-  updateSignals(dt);
+  world.update(time);
   if (started) step(dt);
   else updateCluster(dt, false);
-  const obs: Obstacle[] = [{ x: T.x, z: T.z }, { x: T.x - Math.sin(T.yaw) * 2.5, z: T.z - Math.cos(T.yaw) * 2.5 }, { x: T.x + Math.sin(T.yaw) * 2.5, z: T.z + Math.cos(T.yaw) * 2.5 }];
+  const obs: Obstacle[] = [-2.5, 0, 2.5].map((o) => ({ x: T.x - Math.sin(T.yaw) * o, z: T.z - Math.cos(T.yaw) * o }));
   if (police.visible) obs.push({ x: police.position.x, z: police.position.z });
-  traffic.update(dt, sig, obs);
+  traffic.update(dt, time, obs, T.x, T.z);
   updateCameras(dt, time);
   updateStreetLights(dt);
+  if (map.open && frame % 6 === 0) map.draw();
+  saveT += dt;
+  if (saveT > 10) {
+    saveT = 0;
+    writeSave();
+  }
 
   renderer.info.reset();
   renderer.shadowMap.needsUpdate = true;
   renderer.setRenderTarget(null);
   renderer.render(scene, cam);
-  // ミラーと バックモニター
   const mirrorsOn = camMode === 0;
   elL.hidden = elR.hidden = !mirrorsOn;
   const every = lowQ ? 3 : 2;
@@ -734,7 +866,6 @@ renderer.setAnimationLoop(() => {
   renderer.render(oScene, oCam);
   renderer.autoClear = true;
 
-  // 重い ときは 自動で かるく
   ft += (dt * 1000 - ft) * 0.05;
   if (started && ft > 45) slowT += dt;
   else slowT = Math.max(0, slowT - dt);
@@ -746,7 +877,6 @@ renderer.setAnimationLoop(() => {
 buildCluster();
 applyTime(0);
 layout();
-setGear('P');
 document.querySelectorAll<HTMLButtonElement>('.gears button').forEach((b) => b.classList.toggle('on', b.dataset.g === 'P'));
 window.addEventListener('resize', layout);
 new ResizeObserver(layout).observe(view);
@@ -754,13 +884,14 @@ const go = $<HTMLButtonElement>('go');
 requestAnimationFrame(() =>
   requestAnimationFrame(() => {
     go.disabled = false;
-    go.textContent = 'うんてんする';
+    go.textContent = 'しゅっきん する';
   }),
 );
 go.addEventListener('click', () => {
   sound.start();
   started = true;
   $('start').hidden = true;
-  toast('ギアを <b>D</b> に して、アクセルで しゅっぱつ！', 3);
+  openJobs();
 });
-Object.assign(window, { renderer, scene, T, applyTime, setGear, setSig: (t: number) => (sigT = t) });
+window.addEventListener('pagehide', writeSave);
+Object.assign(window, { renderer, scene, T, world, applyTime, setGear, takeJob, job, checkParked, setTarget });
