@@ -1,6 +1,6 @@
 // コレクター2の 音楽（BGM）。音の ファイルは つかわず、ゲームの なかで その場で 鳴らす（ゲーム機ふう）。
 // 曲は 文字で 書く： "c5:4 e5:2 r:2" → ド（4ぶ）・ミ（2ぶ）・やすみ（2ぶ）。1ぶ＝16分音符。
-// たいこは 1小節16文字："k...s...k.k.s..." k=バスドラム s=スネア h=ハイハット t=わだいこ T=ひくい たいこ o=タム .=なし
+// たいこは 1小節16文字："k...s...k.k.s..." k=バスドラム s=スネア h=ハイハット c=シンバル t=わだいこ T=ひくい たいこ o=タム .=なし
 import { audioCtx, getSoundSettings } from '../common/sound';
 
 type Wave = OscillatorType | 'pulse';
@@ -132,29 +132,32 @@ const JUNGLE: Song = {
   },
 };
 
-// たたかい：はじめは あせる、そのあとは きんちょう感
+// たたかい：はじめの 2びょうは あせる → そのあとは「たたかうぞ」の 曲を くりかえす
+const ALARM = 'e5:1 d#5:1 e5:1 d#5:1 e5:1 d#5:1 e5:1 b4:1 c5:1 b4:1 c5:1 b4:1 c5:1 d5:1 d#5:2';
+const BATTLE_LOOP: Voice[] = [
+  v('e5:4 b4:2 e5:2 g5:4 f#5:2 e5:2 d5:4 a4:2 d5:2 f#5:8 e5:4 b4:2 e5:2 g5:4 a5:2 b5:2 a5:4 g5:2 f#5:2 g5:8 c6:6 b5:2 a5:4 g5:4 a5:6 g5:2 f#5:4 d5:4 e5:2 f#5:2 g5:2 a5:2 b5:4 a5:2 f#5:2 e5:12 r:4', 'pulse', 0.05),
+  v('b4:8 g4:8 a4:8 f#4:8 b4:8 g4:8 c5:8 b4:8 e5:8 c5:8 d5:8 a4:8 b4:8 c#5:8 b4:16', 'triangle', 0.03),
+  v('e2:2 e2:2 e3:2 e2:2 e2:2 e2:2 e3:2 e2:2 d2:2 d2:2 d3:2 d2:2 d2:2 d2:2 d3:2 d2:2 e2:2 e2:2 e3:2 e2:2 e2:2 e2:2 e3:2 e2:2 c2:2 c2:2 c3:2 c2:2 c2:2 c2:2 c3:2 c2:2 a1:2 a1:2 a2:2 a1:2 a1:2 a1:2 a2:2 a1:2 d2:2 d2:2 d3:2 d2:2 d2:2 d2:2 d3:2 d2:2 b1:2 b1:2 b2:2 b1:2 b1:2 b1:2 b2:2 b1:2 e2:2 e2:2 e3:2 e2:2 e2:2 e2:2 e3:2 e2:2', 'triangle', 0.08),
+];
 const BATTLE: Song = {
-  name: 'battle', bpm: 150, key: 4,
+  name: 'battle', bpm: 128, key: 4,
   intro: {
-    voices: [
-      v('e5:1 d#5:1 e5:1 d#5:1 e5:1 b4:1 d5:1 c5:1 a4:4 r:4 e4:1 f4:1 f#4:1 g4:1 g#4:1 a4:1 a#4:1 b4:1 c5:1 c#5:1 d5:1 d#5:1 e5:4', 'pulse', 0.05),
-      v('e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 e2:2 b1:4', 'triangle', 0.08),
-    ],
-    drums: ['k.k.k.k.s.s.ssss', 'k.k.k.k.k.k.ssss'],
-    drumVol: 0.6,
+    voices: [v(ALARM, 'pulse', 0.05), v('e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1', 'triangle', 0.07)],
+    drums: ['k.k.k.k.s.s.ssss'],
+    drumVol: 0.55,
   },
-  loop: {
-    voices: [
-      v('e5:3 b4:1 e5:2 f#5:2 g5:4 f#5:2 e5:2 d5:3 a4:1 d5:2 e5:2 f#5:6 r:2 e5:3 b4:1 e5:2 f#5:2 g5:4 a5:2 b5:2 a5:2 g5:2 f#5:2 d5:2 e5:8 c6:4 b5:2 a5:2 g5:4 a5:2 b5:2 a5:4 g5:2 f#5:2 e5:4 d5:4 e5:2 g5:2 b5:2 e6:2 d6:2 b5:2 g5:2 f#5:2 e5:12 r:4', 'pulse', 0.045),
-      v(`${'e2:2 '.repeat(8)}${'d2:2 '.repeat(8)}${'e2:2 '.repeat(8)}${'b1:2 '.repeat(8)}${'c2:2 '.repeat(8)}${'a1:2 '.repeat(8)}${'b1:2 '.repeat(8)}${'e2:2 '.repeat(8)}`, 'triangle', 0.08),
-      v('b4:16 a4:16 b4:16 f#4:16 g4:16 e4:16 f#4:16 g4:16', 'triangle', 0.02),
-    ],
-    drums: ['k.h.s.h.k.k.s.h.'],
-    drumVol: 0.5,
-  },
+  loop: { voices: BATTLE_LOOP, drums: ['k...s...k.k.s..h'], drumVol: 0.5 },
 };
 
-const BOSS: Song = { ...BATTLE, name: 'boss', bpm: 162, loop: { ...BATTLE.loop, drums: ['k.hks.h.k.kks.hs'], drumVol: 0.65 } };
+const BOSS: Song = {
+  name: 'boss', bpm: 136, key: 4,
+  intro: {
+    voices: [v(ALARM, 'square', 0.045), v('e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1', 'triangle', 0.08)],
+    drums: ['k.k.k.k.ssssssss'],
+    drumVol: 0.65,
+  },
+  loop: { voices: [{ ...BATTLE_LOOP[0], wave: 'square', vol: 0.045 }, BATTLE_LOOP[1], BATTLE_LOOP[2]], drums: ['k.h.s.h.k.k.s.hs'], drumVol: 0.6 },
+};
 
 // キメラ戦：こわい
 const CHIMERA: Song = {
@@ -179,21 +182,23 @@ const CHIMERA: Song = {
   },
 };
 
-// かったとき：うれしい → ほっと
+// かったとき：「やったー！」と かけあがって → ほっと する
 const VICTORY: Song = {
-  name: 'victory', bpm: 120, key: 0,
+  name: 'victory', bpm: 138, key: 0,
   intro: {
     voices: [
-      v('g4:2 c5:2 e5:2 g5:2 c6:6 r:2 b5:2 g5:2 a5:2 b5:2 c6:8', 'pulse', 0.06),
-      v('c3:4 g3:4 c3:4 e3:4 g2:4 d3:4 c3:8', 'triangle', 0.08),
+      v('c5:1 e5:1 g5:1 c6:1 e6:4 r:2 c6:2 d6:2 e6:2 f6:2 e6:2 d6:2 c6:2 e6:2 g6:6', 'pulse', 0.06),
+      v('r:4 c6:4 r:2 a5:2 b5:2 c6:2 d6:2 c6:2 b5:2 a5:2 c6:2 e6:6', 'square', 0.03),
+      v('c3:4 g3:4 c3:4 g3:4 f3:4 g3:4 c3:8', 'triangle', 0.09),
     ],
-    drums: ['k...s...k...s...', 'k.k.s...k.......'],
-    drumVol: 0.5,
+    drums: ['c...s...k.k.s.ss', 'k.k.ssssk.k.c...'],
+    drumVol: 0.6,
   },
   loop: {
     voices: [
-      v('a5:4 g5:4 f5:8 c6:4 bb5:4 a5:8 g5:4 a5:4 bb5:4 g5:4 f5:16', 'triangle', 0.05),
-      v('f3:8 c3:8 f3:8 c3:8 bb2:8 c3:8 f3:16', 'triangle', 0.06),
+      v('g5:8 e5:8 f5:8 a5:8 g5:6 f5:2 e5:4 d5:4 c5:16', 'triangle', 0.05),
+      v('e5:8 c5:8 c5:8 f5:8 d5:8 b4:8 g4:16', 'triangle', 0.025),
+      v('c3:16 f3:16 g3:16 c3:16', 'triangle', 0.06),
     ],
   },
 };
@@ -236,15 +241,15 @@ function transformNotes(notes: string, fn: (midi: number) => number): string {
     .join(' ');
 }
 // ベースを 8分の きざみに する
-function pulseBass(notes: string): string {
+function pulseBass(notes: string, unit = 2): string {
   return notes
     .trim()
     .split(/\s+/)
     .map((tok) => {
       const [n, l] = tok.split(':');
       const len = Number(l);
-      if (n === 'r' || len <= 2) return tok;
-      return Array.from({ length: Math.floor(len / 2) }, () => `${n}:2`).join(' ') + (len % 2 ? ` r:${len % 2}` : '');
+      if (n === 'r' || len <= unit) return tok;
+      return Array.from({ length: Math.floor(len / unit) }, () => `${n}:${unit}`).join(' ') + (len % unit ? ` r:${len % unit}` : '');
     })
     .join(' ');
 }
@@ -252,15 +257,14 @@ function tense(s: Song): Song {
   const sec = mapVoices(s.loop, (vc, i) => {
     const notes = transformNotes(vc.notes, (m) => minorize(m, s.key));
     const isBass = i === s.loop.voices.length - 1;
-    return { ...vc, notes: isBass ? pulseBass(notes) : notes, vol: isBass ? vc.vol * 0.9 : vc.vol * 0.85 };
+    return { ...vc, notes: isBass ? pulseBass(notes, 4) : notes, vol: isBass ? vc.vol * 0.9 : vc.vol * 0.75 };
   });
-  const bars = parse(s.loop.voices[0].notes).len / (s.name === 'umi' ? 12 : 16);
-  void bars;
+  const umi = s.name === 'umi';
   return {
     ...s,
     name: `${s.name}-tense`,
-    bpm: Math.round(s.bpm * 1.15),
-    loop: { ...sec, drums: s.name === 'umi' ? ['k..h.hs..h.h'] : s.loop.drums ? s.loop.drums.map((d) => d.replace(/\./g, (c, i) => (i % 2 ? c : 'h'))) : ['k.h.h.h.k.h.h.h.'], drumVol: (s.loop.drumVol ?? 0.4) * 0.9 },
+    bpm: s.bpm,
+    loop: { ...sec, drums: umi ? ['T.....T.....'] : s.loop.drums ?? ['T.......T.......'], drumVol: (s.loop.drumVol ?? 0.45) * 0.8 },
     fx: s.fx,
   };
 }
@@ -449,6 +453,7 @@ class Player {
       nz('lowpass', 400, 0.15, 0.2 * vol);
     } else if (ch === 'T') tone(80, 45, 0.35, 0.5 * vol);
     else if (ch === 'o') tone(170, 110, 0.22, 0.35 * vol);
+    else if (ch === 'c') nz('highpass', 5000, 0.9, 0.16 * vol);
   }
 
   // まわりの 音（小鳥・どうぶつ・なみ）
