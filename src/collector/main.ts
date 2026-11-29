@@ -1,7 +1,8 @@
 // ベノム・コレクター2：はじまり・画面の きりかえ・そうさ。
 import { PROFILE_CSS, renderProfilePicker, type Profile } from '../common/profiles';
 import { bindFullscreen, fullscreenButton, registerSW } from '../common/pwa';
-import { tone, unlockAudio } from '../common/sound';
+import { getSoundSettings, setSoundSettings, tone, unlockAudio } from '../common/sound';
+import { music, songForMap } from './music';
 import { rb } from '../common/text';
 import { COMMON_CSS } from '../common/ui';
 import { BattleView } from './battleui';
@@ -60,6 +61,7 @@ function boot(): void {
 
 async function start(): Promise<void> {
   show('s-game');
+  music.play('start');
   if (!S.started) {
     await intro();
   }
@@ -129,6 +131,7 @@ async function intro(): Promise<void> {
 // ---------------- フィールド ----------------
 function toField(): void {
   busy = false;
+  music.play(songForMap(S.pos.map));
   mode('field');
   hideMsg();
   shortcuts();
@@ -303,6 +306,7 @@ async function bossFight(id: string): Promise<void> {
 }
 
 async function ending(): Promise<void> {
+  music.play('ending');
   tone(523, 0.2, 'square', 0.12);
   tone(659, 0.2, 'square', 0.12, 0.2);
   tone(784, 0.2, 'square', 0.12, 0.4);
@@ -481,6 +485,15 @@ function bindPad(): void {
     advance();
   });
   $('#btn-menu').onclick = () => void menu();
+  const snd = $('#btn-snd');
+  const showSnd = () => (snd.textContent = getSoundSettings().bgm ? '♪' : '♪×');
+  showSnd();
+  snd.onclick = () => {
+    unlockAudio();
+    setSoundSettings({ bgm: !getSoundSettings().bgm });
+    showSnd();
+    music.refresh();
+  };
 }
 
 // ゲームパッド

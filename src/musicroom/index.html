@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>コレクター2 おんがく</title>
+<style>
+:root{--bg:#16121f;--card:#2a2140;--line:#4a3d6b;--ink:#efe7ff;--gold:#ffd95a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'BIZ UDPGothic','Hiragino Kaku Gothic ProN','Meiryo',sans-serif;padding:16px}
+h1{margin:0 0 4px;font-size:22px;color:var(--gold)}
+p{margin:0 0 12px;font-size:14px;color:#c9bfe3;line-height:1.6}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.tr{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--ink);font-family:inherit;cursor:pointer}
+.tr b{font-size:17px}.tr span{font-size:13px;color:#c9bfe3}
+.tr.on{border-color:var(--gold);background:#3a2f58}
+.tr.on b::before{content:'♪ ';color:var(--gold)}
+#stop{margin:12px 0;font-size:16px;padding:8px 18px;border-radius:10px;border:2px solid var(--line);background:#3a2f58;color:var(--ink);font-family:inherit}
+</style>
+</head>
+<body>
+<h1>ベノム・コレクター2 おんがく</h1>
+<p>タップすると ながれます（もう いちど タップで とまる）。音の大きさに 気を つけてね。</p>
+<button id="stop">■ とめる</button>
+<div id="list"></div>
+<!--APP-->
+</body>
+</html>

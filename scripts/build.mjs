@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'play');
-const games = ['venom', 'shinkansen', 'collector'];
+const games = ['venom', 'shinkansen', 'collector', 'musicroom'];
 const watch = process.argv.includes('--watch');
 
 async function writeGame(id, js) {

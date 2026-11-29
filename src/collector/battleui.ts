@@ -9,6 +9,7 @@ import { TYPES, typeMult } from './data/types';
 import { gainExp, offerUpgrades, upgradeReady } from './growth';
 import { expNeed, maxPP, spOf, stageOf, upsOnMove, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
+import { music } from './music';
 import { ITEMS, addCaught, type ItemId, type Save } from './state';
 import { $, chip, choose, hpColor, say, sleep, stars, type Choice } from './ui';
 
@@ -49,6 +50,7 @@ export class BattleView {
     this.b = new Battle(this.me(), this.setup.foe, { wild: this.setup.wild, boss: !!this.setup.boss, chimera: this.setup.chimera });
     this.used.add(this.me().uid);
     this.build();
+    music.play(this.setup.chimera ? 'chimera' : this.setup.boss ? 'boss' : 'battle');
     $('#cmd').innerHTML = '';
     await this.flash();
     this.root.hidden = false;
@@ -418,6 +420,7 @@ export class BattleView {
     const star = this.setup.boss ? 3 : SPECIES[foe.sp].star;
     const base = Math.floor(foe.lv * (8 + star * 4) * (this.setup.boss ? 1.5 : 1));
     const pts = foe.lv * star * 5 * (this.setup.boss ? 5 : 1);
+    music.play('victory');
     this.s.points += pts;
     tone(660, 0.1, 'square', 0.08);
     await say(`${pts} ポイント もらった！`, { auto: 900 });

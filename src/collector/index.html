@@ -34,6 +34,7 @@ rt{font-size:.5em;font-family:sans-serif}
 .top{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:15px;min-height:40px}
 .top #area{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top #pts{color:var(--gold)}
+.top #btn-snd{background:#3a2f58;border:2px solid #6c5ca0;border-radius:8px;padding:4px 10px;font-size:14px;min-width:42px}
 .top #btn-menu{background:#3a2f58;border:2px solid #6c5ca0;border-radius:8px;padding:4px 12px;font-size:14px}
 
 /* ゲーム画面（192×224 ドット） */
@@ -250,7 +251,7 @@ body:not([data-mode=field]):not([data-mode=talk]) .pad,body.choosing .pad{displa
 <div id="app">
   <div id="s-profile" class="screen on"></div>
   <div id="s-game" class="screen">
-    <div class="top"><span id="area"></span><span id="pts"></span><button id="btn-menu">メニュー</button></div>
+    <div class="top"><span id="area"></span><span id="pts"></span><button id="btn-snd" aria-label="おんがく">♪</button><button id="btn-menu">メニュー</button></div>
     <div id="stage" class="stage">
       <canvas id="field" width="192" height="224"></canvas>
       <section id="battle" class="battle" hidden></section>
