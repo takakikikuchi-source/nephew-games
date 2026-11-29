@@ -13,6 +13,7 @@ import { TRAITS } from './data/traits';
 import { Field, type WildEnt } from './field';
 import { MAPS, posOk, type Npc, type Warp } from './maps';
 import { boxHouse, healHouse, openMenu, openShop } from './menus';
+import { recallMove } from './books';
 import { spOf, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
 import { bossesBeaten, healAll, loadSave, START_POS, startWith, writeSave, type Save } from './state';
@@ -208,6 +209,24 @@ function onAct(act: string, npc?: Npc): void {
       await sayAll(['とびらは かたく しまっている…', `4つの エリアの ボスを たおすと、ひらくらしい。（いま ${bossesBeaten(S)}/4）`]);
     }
     else if (act === 'master') await masterTalk();
+    else if (act === 'warpstone') {
+      const here = S.pos.map;
+      const list = S.visited.filter((id) => id !== here && MAPS[id]?.town);
+      if (!list.length) await sayAll(['ワープの いしが あおく ひかっている。', 'いったことの ある {町|まち}へ ワープ できる いしだ。ほかの {町|まち}にも ある みたい。']);
+      else {
+        const to = await choose<string>('ワープの いし「どの {町|まち}へ いく？」', [
+          ...list.map((id) => ({ label: rb(MAPS[id].name), value: id })),
+          { label: 'やめる', value: 'back', cls: 'back' },
+        ]);
+        const st = MAPS[to]?.objs.find((o) => o.k === 'warpstone');
+        if (st?.land) {
+          tone(660, 0.1, 'triangle', 0.1);
+          tone(990, 0.2, 'triangle', 0.1, 0.1);
+          onWarp({ x: 0, y: 0, to, tx: st.land.x, ty: st.land.y, dir: 0 });
+          return;
+        }
+      }
+    }
     else if (act.startsWith('go:')) {
       const [, map, x, y, d] = act.split(':');
       onWarp({ x: 0, y: 0, to: map, tx: Number(x), ty: Number(y), dir: Number(d) as 0 });
@@ -337,7 +356,13 @@ async function masterTalk(): Promise<void> {
     '{師匠|ししょう}「わざを つかうと わざポイントが たまる。たまると アップグレードが えらべるぞ」',
     '{師匠|ししょう}「タイプ{相性|あいしょう}は メニューの『タイプ』で みられる。◎の わざは 2ばいじゃ」',
   ];
-  await say(tips[Math.floor(Math.random() * tips.length)]);
+  const v = await choose<'tip' | 'recall' | 'back'>('{師匠|ししょう}「おお、きたか。なんの ようじゃ？」', [
+    { label: 'はなしを きく', value: 'tip' },
+    { label: 'わざを おもいだす', sub: 'わすれた わざを もういちど おぼえる（むりょう）', value: 'recall' },
+    { label: 'またね', value: 'back', cls: 'back' },
+  ]);
+  if (v === 'tip') await say(tips[Math.floor(Math.random() * tips.length)]);
+  else if (v === 'recall') await recallMove(S);
 }
 
 function onWarp(w: Warp): void {

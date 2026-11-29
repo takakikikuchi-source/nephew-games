@@ -7,6 +7,7 @@ import { TRAITS } from './data/traits';
 import { POISON_DESC, POISON_NAMES, TYPES, TYPE_IDS, WHY, typeMult } from './data/types';
 import { PATTERN_NAMES } from './data/learnsets';
 import { growthWords } from './growth';
+import { bookShop, readBook } from './books';
 import { eggLine, eggRoom } from './eggs';
 import { STAT_KEYS, STAT_NAMES, UP_MAX_TOTAL, expNeed, maxPP, nextUpCost, spOf, stageOf, upTotal, upsOnMove, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
@@ -59,7 +60,7 @@ export async function openMenu(s: Save, tab: 'party' | 'dex' | 'bag' | 'types' =
         );
         body = `<h3>{図鑑|ずかん}<small>みつけた ${seen}/${SPECIES_IDS.length}　つかまえた ${caught}/${SPECIES_IDS.length}</small></h3><p class="hint">{生|い}き{物|もの}を タップすると くわしく みられるよ</p><div class="dex">${cells.join('')}</div>`;
       } else if (cur === 'bag') {
-        body = `<h3>どうぐ<small>ポイント ${s.points}</small></h3><div class="bag">${ITEM_IDS.map((id) => `<div class="it"><b>${ITEMS[id].name} ×${s.items[id]}</b><span>${ITEMS[id].desc}</span>${['kizu', 'sugoikizu', 'wazakusuri'].includes(id) && s.items[id] > 0 ? `<button data-use="${id}">つかう</button>` : ''}</div>`).join('')}</div>`;
+        body = `<h3>どうぐ<small>ポイント ${s.points}</small></h3><div class="bag">${ITEM_IDS.map((id) => `<div class="it"><b>${ITEMS[id].name} ×${s.items[id]}</b><span>${ITEMS[id].desc}</span>${['kizu', 'sugoikizu', 'wazakusuri'].includes(id) && s.items[id] > 0 ? `<button data-use="${id}">つかう</button>` : ''}</div>`).join('')}${Object.entries(s.books).filter(([, n]) => n > 0).map(([mv, n]) => `<div class="it"><b>わざの本「${MOVES[mv].name}」 ×${n}</b><span>${MOVES[mv].type === 'none' ? 'だれでも' : `${TYPES[MOVES[mv].type as keyof typeof TYPES].name}だけ`} おぼえられる。${MOVES[mv].desc || `いりょく${MOVES[mv].power}`}</span><button data-book="${mv}">つかう</button></div>`).join('')}</div>`;
       } else {
         const t = `<table class="tchart"><tr><th>わざ＼あいて</th>${TYPE_IDS.map((d) => `<th>${TYPES[d].short}</th>`).join('')}</tr>${TYPE_IDS.map(
           (a) => `<tr><th>${TYPES[a].short}</th>${TYPE_IDS.map((d) => {
@@ -84,6 +85,14 @@ export async function openMenu(s: Save, tab: 'party' | 'dex' | 'bag' | 'types' =
       ov.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => (b.onclick = () => ((cur = b.dataset.tab as typeof cur), (detail = null), (dexPage = null), void render())));
       ov.querySelectorAll<HTMLButtonElement>('.mrow').forEach((b) => (b.onclick = () => ((detail = s.party[Number(b.dataset.i)]), void render())));
       ov.querySelectorAll<HTMLButtonElement>('[data-dex]').forEach((b) => (b.onclick = () => ((dexPage = b.dataset.dex!), void render())));
+      ov.querySelectorAll<HTMLButtonElement>('[data-book]').forEach(
+        (b) =>
+          (b.onclick = async () => {
+            const mv = b.dataset.book!;
+            if (await readBook(s, mv)) s.books[mv]--;
+            void render();
+          }),
+      );
       ov.querySelectorAll<HTMLButtonElement>('[data-use]').forEach(
         (b) =>
           (b.onclick = async () => {
@@ -159,11 +168,15 @@ export async function openShop(s: Save): Promise<void> {
   const beaten = bossesBeaten(s);
   for (;;) {
     const list = ITEM_IDS.filter((id) => ITEMS[id].unlock <= beaten);
-    const v = await choose<ItemId | 'back'>(
+    const v = await choose<ItemId | 'books' | 'back'>(
       `みせの人「いらっしゃい！ なにを かう？」<br>もっている ポイント：<b>${s.points}</b>`,
-      [...list.map((id) => ({ label: `${ITEMS[id].name}　${ITEMS[id].price}P`, sub: `${ITEMS[id].desc}（いま ${s.items[id]}こ）`, value: id as ItemId | 'back', disabled: s.points < ITEMS[id].price })), { label: 'やめる', value: 'back' as const, cls: 'back' }],
+      [{ label: 'わざの本の たな', sub: 'なかまに あたらしい わざを おしえる本（200〜600P）', value: 'books' as const }, ...list.map((id) => ({ label: `${ITEMS[id].name}　${ITEMS[id].price}P`, sub: `${ITEMS[id].desc}（いま ${s.items[id]}こ）`, value: id as ItemId | 'books' | 'back', disabled: s.points < ITEMS[id].price })), { label: 'やめる', value: 'back' as const, cls: 'back' }],
     );
     if (v === 'back') break;
+    if (v === 'books') {
+      await bookShop(s);
+      continue;
+    }
     const price = ITEMS[v].price;
     const n = await choose<number>(
       `${ITEMS[v].name}を いくつ かう？（1こ ${price}P・もっている ${s.points}P）`,

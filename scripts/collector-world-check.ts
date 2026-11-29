@@ -45,6 +45,14 @@ for (const m of Object.values(MAPS)) {
     if (!MAPS[to]) err(`${m.id} go -> missing ${to}`); else walk(to, +x, +y);
   }
 }
+// ワープの いし：ついた ばしょから いしに さわれて、出口へも いける
+for (const m of Object.values(MAPS)) for (const o of m.objs) if (o.k === 'warpstone') {
+  if (!o.land) { err(m.id + ' stone without land'); continue; }
+  const { seen } = walk(m.id, o.land.x, o.land.y);
+  if (!adj(seen, o.door!.x, o.door!.y) && Math.abs(o.land.x - o.door!.x) + Math.abs(o.land.y - o.door!.y) !== 1) err(m.id + ' stone unreachable');
+  for (const w of m.warps) if (!seen.has(w.x + ',' + w.y)) err(m.id + ' from stone: warp ' + w.x + ',' + w.y + ' unreachable');
+}
+console.log('stones:', Object.values(MAPS).filter((m) => m.objs.some((o) => o.k === 'warpstone')).map((m) => m.id).join(' '));
 // ルートの むき
 const dir = (m: string, to: string) => { const w = MAPS[m].warps.filter((w) => w.to === to); const W = MAPS[m].rows[0].length, H = MAPS[m].rows.length; return w.map((w) => w.y === 0 ? 'N' : w.y === H - 1 ? 'S' : w.x === 0 ? 'W' : w.x === W - 1 ? 'E' : '?').join(''); };
 for (const [a, b] of [['town', 'route_n'], ['route_n', 'town'], ['route_n', 'mori_town'], ['mori_town', 'route_n'], ['mori_town', 'mori_field'], ['mori_field', 'mori_town'],

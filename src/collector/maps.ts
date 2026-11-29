@@ -6,7 +6,7 @@ import { buildWorld } from './world';
 // 'd' すな  ':' かれくさ（生き物がいる）  'k' いしの かべ  'b' しげみ（とおれない）
 import type { AreaId } from './data/species';
 
-export type ObjKind = 'house1' | 'house2' | 'stall' | 'fountain' | 'tower' | 'cave' | 'sign' | 'crates' | 'log' | 'stump';
+export type ObjKind = 'house1' | 'house2' | 'stall' | 'fountain' | 'tower' | 'cave' | 'sign' | 'crates' | 'log' | 'stump' | 'warpstone';
 export interface MapObj {
   k: ObjKind;
   x: number; // 絵の左上（マス）
@@ -14,6 +14,7 @@ export interface MapObj {
   solid: [number, number, number, number]; // x, y, w, h（マス）
   door?: { x: number; y: number; act: string };
   text?: string[];
+  land?: { x: number; y: number }; // ワープで ついたときに 立つ ばしょ
 }
 export interface Npc {
   id: string;
@@ -83,6 +84,7 @@ function town(): GameMap {
       { k: 'house1', x: 0.6, y: 1.9, solid: [1, 2, 5, 4], door: { x: 3, y: 6, act: 'heal' } },
       { k: 'house2', x: 13.6, y: 1.9, solid: [14, 2, 5, 4], door: { x: 16, y: 6, act: 'box' } },
       { k: 'fountain', x: 8.5, y: 9.4, solid: [9, 10, 2, 2] },
+      { k: 'warpstone', x: 12, y: 12, solid: [12, 12, 1, 1], door: { x: 12, y: 12, act: 'warpstone' }, land: { x: 12, y: 13 } },
       { k: 'stall', x: 14, y: 9.5, solid: [14, 10, 5, 4] },
       { k: 'sign', x: 11, y: 15, solid: [11, 15, 1, 1], text: ['かんばん「まんなかの {町|まち}」', '{北|きた}：もり　{東|ひがし}：さばく　{南|みなみ}：うみ　{西|にし}：ジャングル', 'どの {野原|のはら}にも {弱|よわ}い {生|い}き{物|もの}が すんでいる。まずは {野原|のはら}で なかまを ふやそう！'] },
     ],

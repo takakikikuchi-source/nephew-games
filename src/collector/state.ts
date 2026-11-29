@@ -40,6 +40,7 @@ export interface Save {
   eggs: Egg[]; // つれて あるいている たまご（6ぴきの わくを つかう）
   daycare: { a: Mon | null; b: Mon | null; battles: number; ready: Egg | null; told?: boolean };
   items: Record<ItemId, number>;
+  books: Record<string, number>; // わざの本
   points: number;
   pos: Pos;
   lastHeal: Pos;
@@ -66,6 +67,7 @@ export function newSave(): Save {
     eggs: [],
     daycare: { a: null, b: null, battles: 0, ready: null },
     items: { bin: 5, kizu: 2, dokukeshi: 0, wazakusuri: 0, iibin: 0, sugoikizu: 0 },
+    books: {},
     points: 100,
     pos: { ...START_POS },
     lastHeal: { ...START_POS },
@@ -91,6 +93,7 @@ export function loadSave(pid: string): Save {
   s.items = { ...newSave().items, ...(raw.items ?? {}) };
   s.stage = { ...newSave().stage, ...(raw.stage ?? {}) };
   s.daycare = { ...newSave().daycare, ...(raw.daycare ?? {}) };
+  s.books = { ...(raw.books ?? {}) };
   return s;
 }
 

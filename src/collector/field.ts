@@ -461,6 +461,10 @@ export class Field {
         else if (c === 'r') list.push({ y: y + 1, f: () => this.crop('rock', x * T - cx - 7, y * T - cy - 12) });
       }
     for (const o of m.objs) {
+      if (o.k === 'warpstone') {
+        list.push({ y: o.solid[1] + 1, f: () => this.drawStone(o.x * T - cx, o.y * T - cy, now) });
+        continue;
+      }
       const c = C[o.k];
       if (!c) continue;
       list.push({ y: o.solid[1] + o.solid[3], f: () => this.crop(o.k, o.x * T - cx, o.y * T - cy) });
@@ -504,6 +508,29 @@ export class Field {
       g.fillStyle = grd;
       g.fillRect(0, 0, VIEW_W, this.vh);
     }
+  }
+
+  // ワープの いし（あおく ひかる いし）
+  drawStone(sx: number, sy: number, now: number): void {
+    const g = this.g;
+    const x = Math.round(sx);
+    const y = Math.round(sy);
+    const glow = 0.35 + 0.25 * Math.sin(now / 300);
+    g.fillStyle = `rgba(120,220,255,${glow})`;
+    g.fillRect(x + 1, y + 11, 14, 5);
+    g.fillStyle = '#3b3f52';
+    g.fillRect(x + 3, y - 6, 10, 20);
+    g.fillRect(x + 4, y - 8, 8, 2);
+    g.fillStyle = '#8a90a8';
+    g.fillRect(x + 4, y - 6, 8, 19);
+    g.fillRect(x + 5, y - 7, 6, 1);
+    g.fillStyle = '#b8bed4';
+    g.fillRect(x + 4, y - 6, 2, 18);
+    g.fillStyle = `rgba(90,230,255,${0.7 + glow / 2})`;
+    g.fillRect(x + 7, y - 3, 2, 8);
+    g.fillRect(x + 6, y - 1, 4, 3);
+    g.fillStyle = '#ffffff';
+    g.fillRect(x + 7, y - 2, 1, 2);
   }
 
   drawWild(w: WildEnt, sx: number, sy: number, now: number): void {
