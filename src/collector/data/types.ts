@@ -1,4 +1,4 @@
-// タイプ（生き物のなかま分け）と相性。とくいな相手には2倍、にがてな相手には半分。
+// タイプ（生き物のなかま分け）と相性。とくいな相手には1.5倍、にがてな相手には0.75倍。
 export type TypeId = 'rep' | 'amp' | 'bird' | 'ins' | 'spi' | 'sea' | 'mam' | 'chimera';
 export type MoveType = TypeId | 'none';
 
@@ -15,7 +15,7 @@ export const TYPES: Record<TypeId, { name: string; short: string; color: string 
   chimera: { name: 'キメラ', short: 'キメラ', color: '#2b1b3d' },
 };
 
-// とくいな相手（2倍）
+// とくいな相手（1.5倍）
 export const STRONG: Record<Exclude<TypeId, 'chimera'>, TypeId[]> = {
   rep: ['amp', 'sea'],
   amp: ['ins', 'spi'],
@@ -38,8 +38,8 @@ export const WHY: string[] = [
 
 export function typeMult(atk: MoveType, def: TypeId): number {
   if (atk === 'none' || atk === 'chimera' || def === 'chimera') return 1;
-  if (STRONG[atk].includes(def)) return 2;
-  if ((STRONG as Record<string, TypeId[]>)[def]?.includes(atk)) return 0.5;
+  if (STRONG[atk].includes(def)) return 1.5;
+  if ((STRONG as Record<string, TypeId[]>)[def]?.includes(atk)) return 0.75;
   return 1;
 }
 

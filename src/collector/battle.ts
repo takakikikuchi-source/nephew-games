@@ -246,7 +246,7 @@ export class Battle {
     // わざポイント（プレイヤーだけ）
     if (side === 'p' && !mv.struggle) {
       const eff = mv.kind !== 'sta' ? typeMult(mv.type, o.typeNow) : 1;
-      if (addWp(f.mon, id, eff >= 2 ? 2 : 1)) ev.push({ t: 'wp', side, ready: true });
+      if (addWp(f.mon, id, eff > 1 ? 2 : 1)) ev.push({ t: 'wp', side, ready: true });
     }
     if (mv.kind === 'sta') return ev.concat(this.status(side, mv));
     return ev.concat(this.attack(side, mv));
@@ -405,7 +405,7 @@ export class Battle {
     ev.push({ t: 'hit', side: oSide, dmg: total, hp: o.mon.hp, eff, crit: anyCrit, n });
     if (hits > 1) ev.push({ t: 'msg', text: `${n}{回|かい} あたった！` });
     if (anyCrit) ev.push({ t: 'msg', text: 'きゅうしょに あたった！' });
-    if (eff >= 2) ev.push({ t: 'msg', text: 'こうかは ばつぐんだ！' });
+    if (eff > 1) ev.push({ t: 'msg', text: 'こうかは ばつぐんだ！' });
     else if (eff < 1) ev.push({ t: 'msg', text: 'こうかは いまひとつだ…' });
     if (mv.kind === 'det') {
       o.stacks = 0;
@@ -539,7 +539,7 @@ export class Battle {
     if (f.stacks > 0) {
       // 毒の ダメージは「あいての どくりょく」と「じぶんの どくたいせい」の くらべっこ
       const tox = this.f(this.other(side)).mon.stats.tox;
-      const resF = Math.max(0.35, Math.min(1.4, (1.6 * tox) / (tox + f.mon.stats.res)));
+      const resF = Math.max(0.35, Math.min(1.2, (1.3 * tox) / (tox + f.mon.stats.res)));
       const d = Math.max(1, Math.floor(f.mon.stats.hp * 0.03 * f.stacks * (f.chiPoison ? 1.5 : 1) * resF));
       const dd = this.applyDamage(side, d, ev);
       ev.push({ t: 'tick', side, dmg: dd, hp: f.mon.hp }, { t: 'msg', text: `${nameOf(f)}は {毒|どく}で ${dd}の ダメージ！` });

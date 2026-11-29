@@ -65,10 +65,10 @@ export async function openMenu(s: Save, tab: 'party' | 'dex' | 'bag' | 'types' =
         const t = `<table class="tchart"><tr><th>わざ＼あいて</th>${TYPE_IDS.map((d) => `<th>${TYPES[d].short}</th>`).join('')}</tr>${TYPE_IDS.map(
           (a) => `<tr><th>${TYPES[a].short}</th>${TYPE_IDS.map((d) => {
             const m = typeMult(a, d);
-            return `<td class="${m === 2 ? 'up' : m === 0.5 ? 'dn' : ''}">${m === 2 ? '◎' : m === 0.5 ? '△' : '－'}</td>`;
+            return `<td class="${m > 1 ? 'up' : m < 1 ? 'dn' : ''}">${m > 1 ? '◎' : m < 1 ? '△' : '－'}</td>`;
           }).join('')}</tr>`,
         ).join('')}</table>`;
-        body = `<h3>タイプ{相性|あいしょう}<small>◎＝2ばい △＝はんぶん</small></h3><div style="overflow-x:auto">${t}</div><ul class="why">${WHY.map((w) => `<li>${w}</li>`).join('')}</ul>
+        body = `<h3>タイプ{相性|あいしょう}<small>◎＝1.5ばい △＝0.75ばい</small></h3><div style="overflow-x:auto">${t}</div><ul class="why">${WHY.map((w) => `<li>${w}</li>`).join('')}</ul>
           <h3>{毒|どく}の しゅるい</h3><ul class="why">${(Object.keys(POISON_NAMES) as (keyof typeof POISON_NAMES)[]).map((k) => `<li><b>${POISON_NAMES[k]}どく</b>：${POISON_DESC[k]}</li>`).join('')}</ul>`;
       }
       const tabs: [typeof cur, string][] = [['party', 'なかま'], ['dex', 'ずかん'], ['bag', 'どうぐ'], ['types', 'タイプ']];

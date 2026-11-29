@@ -2,7 +2,7 @@
 //   node scripts/run-ts.mjs scripts/collector-balance.ts
 import { Battle } from '../src/collector/battle';
 import { BOSSES, CHIMERA_LV, bossMon } from '../src/collector/bosses';
-import { ROUTE_POOL, SPECIES, SPECIES_IDS, spotOf, type AreaId } from '../src/collector/data/species';
+import { ROUTE_POOL, SPECIES, SPECIES_IDS, STARTERS, spotOf, type AreaId } from '../src/collector/data/species';
 import { makeMon, type Mon } from '../src/collector/mon';
 
 let seed = 4242;
@@ -44,6 +44,17 @@ const areaPool = (area: AreaId, lo: number, hi: number, stars: number[]) => () =
 
 if (!process.argv.includes('boss')) {
 console.log('--- 野生（なかま1ぴき ★〜★★ vs 野生）---');
+for (const st of STARTERS) {
+  let w = 0; const n = 1000;
+  const pool = ROUTE_POOL.filter((id) => spotOf(SPECIES[id]) === 'grass');
+  const worst: number[] = [];
+  for (const e0 of pool) {
+    let ww = 0;
+    for (let i = 0; i < n / pool.length; i++) { const p = makeMon(st, 5, rng); const r = fight(p, makeMon(e0, ri(3, 7), rng), { wild: true }); if (r.won) { w++; ww++; } }
+    worst.push(Math.round((ww / (n / pool.length)) * 100));
+  }
+  console.log(`はじめ ${SPECIES[st].name.padEnd(8)} Lv5 vs 野原  かち ${Math.round((w / n) * 100)}%  いちばん にがて ${Math.min(...worst)}%`);
+}
 wildRow('野原 ボス0', [5, 8], () => ({ sp: pick(ROUTE_POOL.filter((id) => spotOf(SPECIES[id]) === 'grass')), lv: ri(3, 7) }));
 wildRow('もり 段階1 ボス0', [9, 12], areaPool('mori', 8, 12, [1, 1, 1, 2]));
 wildRow('さばく 段階1 ボス1', [13, 16], areaPool('sabaku', 12, 16, [1, 1, 2]));

@@ -297,7 +297,7 @@ export class BattleView {
               .map((x, i) => {
                 const mv = MOVES[x.id];
                 const eff = mv.kind === 'sta' ? 1 : typeMult(mv.type, o.typeNow);
-                const mark = eff >= 2 ? '<span class="eff up">◎</span>' : eff < 1 ? '<span class="eff dn">△</span>' : '';
+                const mark = eff > 1 ? '<span class="eff up">◎</span>' : eff < 1 ? '<span class="eff dn">△</span>' : '';
                 const pp = mv.pp ? `${x.pp}/${maxPP(m, x.id)}` : '';
                 const n = upsOnMove(x);
                 const color = mv.type === 'none' ? '#8a8296' : TYPES[mv.type].color;
