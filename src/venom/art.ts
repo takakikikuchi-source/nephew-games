@@ -3,8 +3,8 @@
 import { SPECIES, type BossId, type Rarity } from './data';
 
 let uidSeq = 0;
-const uid = (p: string) => `${p}${++uidSeq}`;
-const wrap = (inner: string, label: string) =>
+export const uid = (p: string) => `${p}${++uidSeq}`;
+export const wrap = (inner: string, label: string) =>
   `<svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">${inner}</svg>`;
 
 // 左右対称の形を作る（M/L/Q だけの path を左右反転）
@@ -12,12 +12,12 @@ const mirrorX = (d: string) =>
   d
     .replace(/([ML])\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g, (_m, c: string, x: string, y: string) => `${c}${240 - Number(x)} ${y}`)
     .replace(/Q\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g, (_m, x1: string, y1: string, x2: string, y2: string) => `Q${240 - Number(x1)} ${y1} ${240 - Number(x2)} ${y2}`);
-const both = (d: string, attrs: string) => `<path d="${d}" ${attrs}/><path d="${mirrorX(d)}" ${attrs}/>`;
+export const both = (d: string, attrs: string) => `<path d="${d}" ${attrs}/><path d="${mirrorX(d)}" ${attrs}/>`;
 
 // ---------------- 陰影（立体感・質感・影） ----------------
 // 絵ぜんたいに SVG フィルターをかけて、左上からの光で立体に見せる。
 // 高さ = 形のふち（ぼかしたアルファ）＋ 暗い線のみぞ（輪郭や体節）＋ 素材ごとの細かい凹凸。
-type Mat = 'chitin' | 'shell' | 'skin' | 'wart' | 'scale' | 'fur' | 'jelly' | 'egg';
+export type Mat = 'chitin' | 'shell' | 'skin' | 'wart' | 'scale' | 'fur' | 'jelly' | 'egg';
 type MatDef = { round: number; groove: number; nAmt: number; nFreq: string; nType: 'fractalNoise' | 'turbulence'; oct: number; spec: number; exp: number; surf: number };
 const MATS: Record<Mat, MatDef> = {
   chitin: { round: 4, groove: 0.35, nAmt: 0.05, nFreq: '0.9', nType: 'fractalNoise', oct: 2, spec: 1.1, exp: 22, surf: 7 },
@@ -29,12 +29,12 @@ const MATS: Record<Mat, MatDef> = {
   jelly: { round: 7, groove: 0, nAmt: 0.03, nFreq: '0.5', nType: 'fractalNoise', oct: 1, spec: 1.4, exp: 30, surf: 5 },
   egg: { round: 10, groove: 0.05, nAmt: 0.04, nFreq: '0.7', nType: 'fractalNoise', oct: 2, spec: 0.9, exp: 24, surf: 9 },
 };
-type Ground = 'ground' | 'water';
+export type Ground = 'ground' | 'water';
 const ELEV = 52; // 光の高さ（度）
 const AZ = 225; // 左上から
 const SPEC_ELEV = 26; // つやは低い光で、ふくらみの肩だけ光らせる
 // flip: 左右反転（バトルの みかた）。CSS で反転すると陰影フィルターが黒くつぶれるので、絵の中で反転する。
-function shade(svg: string, mat: Mat, ground: Ground = 'ground', flip = false): string {
+export function shade(svg: string, mat: Mat, ground: Ground = 'ground', flip = false): string {
   const m = MATS[mat];
   const f = uid('lt');
   const sh = ground === 'water' ? { dx: 10, dy: 22, blur: 7, op: 0.18 } : { dx: 4, dy: 7, blur: 3.5, op: 0.32 };
@@ -64,17 +64,17 @@ function shade(svg: string, mat: Mat, ground: Ground = 'ground', flip = false): 
 }
 
 // 色を白っぽくする（あかちゃん用）
-function lighten(hex: string, t: number): string {
+export function lighten(hex: string, t: number): string {
   const n = parseInt(hex.slice(1), 16);
   const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * t));
   return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
-type Pal = Record<string, string>;
-const soften = (p: Pal, stage: number): Pal =>
+export type Pal = Record<string, string>;
+export const soften = (p: Pal, stage: number): Pal =>
   stage >= 3 ? p : Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v.startsWith('#') ? lighten(v, stage === 1 ? 0.35 : 0.15) : v]));
 
 // ---------------- サソリ（上から見た図） ----------------
-function scorpion(stage: number, custom?: Pal): string {
+export function scorpion(stage: number, custom?: Pal): string {
   const adult = custom ?? { b1: '#e6b458', b2: '#9a6620', line: '#4a2f0e', dark: '#2a1906' };
   const pal = stage === 1 ? { b1: '#fffaf0', b2: '#ddd0b4', line: '#a49576', dark: '#7d705a', thin: adult.thin } : stage === 2 ? { ...soften(adult, 2), thin: adult.thin } : adult;
   const g = uid('sc');
@@ -108,26 +108,27 @@ function scorpion(stage: number, custom?: Pal): string {
 }
 
 // ---------------- クモ（上から見た図） ----------------
-function spider(stage: number, custom?: Pal): string {
+export function spider(stage: number, custom?: Pal): string {
   const adult = custom ?? { abd: '#2b2b33', abd2: '#0b0b0f', stripe: '#e3262d', leg: '#141418', ceph: '#18181c' };
   const pal = stage === 1 ? { abd: '#efe4cf', abd2: '#c7b494', stripe: lighten(adult.stripe, 0.4), leg: '#a48a68', ceph: '#b9a07c' } : soften(adult, stage);
   const g = uid('sp');
   const legs = ['M108 90 Q90 70 82 50 Q78 40 70 26', 'M106 94 Q82 82 64 72 Q52 66 38 64', 'M106 100 Q84 108 64 120 Q54 126 44 140', 'M108 104 Q92 124 82 150 Q76 166 70 186'];
   return wrap(
     `<defs><radialGradient id="${g}" cx="40%" cy="30%" r="80%"><stop offset="0" stop-color="${pal.abd}"/><stop offset="1" stop-color="${pal.abd2}"/></radialGradient></defs>
-    ${legs.map((d) => both(d, `stroke="${pal.leg}" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"`)).join('')}
+    ${legs.map((d) => both(d, `stroke="${pal.leg}" stroke-width="${custom?.legW ?? (custom?.hairy ? 5 : 3.6)}" fill="none" stroke-linecap="round" stroke-linejoin="round"`)).join('')}
+    ${custom?.bands && stage > 1 ? legs.map((d) => both(d, `stroke="${custom.bands}" stroke-width="${custom?.legW ?? (custom?.hairy ? 5 : 3.6)}" fill="none" stroke-dasharray="4 9"`)).join('') : ''}
     ${both('M114 84 L110 74', `stroke="${pal.leg}" stroke-width="3" stroke-linecap="round"`)}
     <ellipse cx="120" cy="96" rx="16" ry="14" fill="${pal.ceph}"/>
     <circle cx="116" cy="88" r="1.8" fill="#666"/><circle cx="124" cy="88" r="1.8" fill="#666"/>
     <ellipse cx="120" cy="148" rx="38" ry="44" fill="url(#${g})"/>
-    ${pal.stripe !== pal.abd ? `<path d="M120 110 C112 120 112 130 118 138 C110 146 110 160 120 180 C130 160 130 146 122 138 C128 130 128 120 120 110 Z" fill="${pal.stripe}"/>` : ''}
+    ${custom?.mark === 'hourglass' ? `<path d="M108 136 L132 136 L122 148 L132 160 L108 160 L118 148 Z" fill="${pal.stripe}"/>` : custom?.mark === 'violin' ? `<path d="M120 86 C110 88 112 98 116 102 C110 106 112 116 120 118 C128 116 130 106 124 102 C128 98 130 88 120 86 Z" fill="${pal.stripe}"/>` : custom?.mark === 'none' ? '' : pal.stripe !== pal.abd ? `<path d="M120 110 C112 120 112 130 118 138 C110 146 110 160 120 180 C130 160 130 146 122 138 C128 130 128 120 120 110 Z" fill="${pal.stripe}"/>` : ''}
     <ellipse cx="104" cy="128" rx="9" ry="16" fill="#fff" opacity=".22" transform="rotate(20 104 128)"/>`,
     'クモ',
   );
 }
 
 // ---------------- ハチ ----------------
-function larva(): string {
+export function larva(): string {
   let circles = '';
   for (let i = 9; i >= 0; i--) {
     const a = ((-40 - i * 26) * Math.PI) / 180;
@@ -143,7 +144,7 @@ function larva(): string {
   );
 }
 
-function wasp(stage: number, custom?: Pal, fuzzy = false): string {
+export function wasp(stage: number, custom?: Pal, fuzzy = false): string {
   const pupa = stage === 2;
   const adult = custom ?? { head: '#f0a01e', eye: '#2a1a0c', thorax: '#4b2c12', abd: '#f3b52f', band: '#3b220d', leg: '#5a3510', line: '#3b220d' };
   const pal = pupa ? { head: '#f2e6cb', eye: '#9b6a45', thorax: '#efe0c2', abd: '#f6ecd6', band: '#e2cfa8', leg: '#e0cfac', line: '#c9b48c' } : adult;
@@ -151,7 +152,7 @@ function wasp(stage: number, custom?: Pal, fuzzy = false): string {
   const legs = ['M104 92 L86 86 L78 94', 'M102 100 L82 106 L74 120', 'M104 108 L88 128 L84 148'];
   const wings = pupa
     ? ''
-    : `<g fill="rgba(240,222,180,.5)" stroke="rgba(120,90,40,.55)" stroke-width="1.5">
+    : `<g fill="${adult.wing ?? 'rgba(240,222,180,.5)'}" stroke="rgba(120,90,40,.55)" stroke-width="1.5">
         <ellipse cx="96" cy="134" rx="13" ry="42" transform="rotate(16 96 134)"/><ellipse cx="144" cy="134" rx="13" ry="42" transform="rotate(-16 144 134)"/>
         <ellipse cx="104" cy="140" rx="8" ry="28" transform="rotate(8 104 140)"/><ellipse cx="136" cy="140" rx="8" ry="28" transform="rotate(-8 136 140)"/></g>`;
   return wrap(
@@ -175,7 +176,7 @@ function wasp(stage: number, custom?: Pal, fuzzy = false): string {
 }
 
 // ---------------- カエル（前から見た図） ----------------
-function tadpole(dark = '#26232b'): string {
+export function tadpole(dark = '#26232b'): string {
   const g = uid('td');
   return wrap(
     `<defs><radialGradient id="${g}" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="${lighten(dark, 0.3)}"/><stop offset="1" stop-color="${dark}"/></radialGradient></defs>
@@ -186,7 +187,7 @@ function tadpole(dark = '#26232b'): string {
   );
 }
 
-function frog(stage: number, custom?: Pal, warty = false): string {
+export function frog(stage: number, custom?: Pal, warty = false): string {
   const adult = custom ?? { b1: '#3d86f2', b2: '#163e9c', leg: '#2a3fa8', pad: '#1a2c78', spot: '#0d0d14' };
   const pal = stage === 2 ? (custom ? soften(adult, 2) : { b1: '#3a4f8a', b2: '#1b2346', leg: '#2f5fc4', pad: '#22397a', spot: '#0d0d14' }) : adult;
   const g = uid('fr');
@@ -211,13 +212,13 @@ function frog(stage: number, custom?: Pal, warty = false): string {
 }
 
 // ---------------- とぐろを巻くヘビ ----------------
-function coil(stage: number, custom?: Pal): string {
+export function coil(stage: number, custom?: Pal): string {
   const adult = custom ?? { base: '#b3a24e', pat: '#40381a', head: '#9e8f42', dash: '9 13' };
   const pal = soften(adult, stage);
   const body = (d: string, w: number) =>
     `<path d="${d}" stroke="${pal.pat}" stroke-width="${w + 4}" fill="none" stroke-linecap="round"/>
      <path d="${d}" stroke="${pal.base}" stroke-width="${w}" fill="none" stroke-linecap="round"/>
-     <path d="${d}" stroke="${pal.pat}" stroke-width="${w - 10}" fill="none" stroke-dasharray="${adult.dash}" opacity=".9"/>`;
+     <path d="${d}" stroke="${pal.band ?? pal.pat}" stroke-width="${adult.band ? w : w - 10}" fill="none" stroke-dasharray="${adult.dash}" opacity=".9"/>${adult.ring2 ? `<path d="${d}" stroke="${pal.ring2}" stroke-width="${w}" fill="none" stroke-dasharray="${adult.dash2}" stroke-dashoffset="${adult.off2 ?? 0}"/>` : ''}`;
   const rattle = adult.rattle
     ? `<g fill="#d9c9a0" stroke="#7a6640" stroke-width="1.5">${[0, 1, 2, 3].map((i) => `<ellipse cx="${56 - i * 7}" cy="${186 + i * 2}" rx="5" ry="7"/>`).join('')}</g>`
     : '';
@@ -235,9 +236,10 @@ function coil(stage: number, custom?: Pal): string {
   );
 }
 
-function cobra(stage: number): string {
-  const pal =
-    stage === 1
+export function cobra(stage: number, custom?: Pal): string {
+  const pal = custom
+    ? soften(custom, stage)
+    : stage === 1
       ? { base: '#1d1d1f', band: '#f2d63a', hood: '#2a2a2c', throat: '#f4e39a', eye: '#e9c46a' }
       : stage === 2
         ? { base: '#45402a', band: '#d8c46a', hood: '#57502f', throat: '#efdc94', eye: '#e2b74f' }
@@ -261,8 +263,8 @@ function cobra(stage: number): string {
 }
 
 // ---------------- ムカデ（上から） ----------------
-function centipede(stage: number): string {
-  const p = soften({ head: '#c8401e', body: '#1f3a3a', leg: '#e3b23c', line: '#0f1f1f' }, stage);
+export function centipede(stage: number, custom?: Pal): string {
+  const p = soften(custom ?? { head: '#c8401e', body: '#1f3a3a', leg: '#e3b23c', line: '#0f1f1f' }, stage);
   let segs = '';
   const n = 14;
   for (let i = n - 1; i >= 0; i--) {
@@ -284,24 +286,25 @@ function centipede(stage: number): string {
 }
 
 // ---------------- イモムシ（横から） ----------------
-function caterpillar(stage: number): string {
-  const p = soften({ body: '#9acd32', dark: '#5f8f1f', saddle: '#7a5a2b', spine: '#3d5f12' }, stage);
+export function caterpillar(stage: number, custom?: Pal): string {
+  const p = soften(custom ?? { body: '#9acd32', dark: '#5f8f1f', saddle: '#7a5a2b', spine: '#3d5f12' }, stage);
   let segs = '';
   for (let i = 0; i < 7; i++) {
     const x = 60 + i * 20;
     segs += `<ellipse cx="${x}" cy="140" rx="16" ry="24" fill="${p.body}" stroke="${p.dark}" stroke-width="1.5"/>`;
     for (const dx of [-8, 8]) segs += `<path d="M${x + dx} 118 l${dx / 2} -18 M${x + dx} 118 l${dx} -12 M${x + dx} 118 l0 -20" stroke="${p.spine}" stroke-width="1.6" stroke-linecap="round"/>`;
+    if (p.dot) segs += `<circle cx="${x - 5}" cy="132" r="4.5" fill="${p.dot}"/><circle cx="${x + 5}" cy="146" r="4.5" fill="${p.dot}"/>`;
     segs += `<path d="M${x - 14} 150 l-4 14 M${x + 14} 150 l4 14" stroke="${p.spine}" stroke-width="1.4"/>`;
   }
   return wrap(
-    `${segs}<path d="M70 124 Q120 112 170 124 Q150 136 120 134 Q90 136 70 124 Z" fill="${p.saddle}" opacity=".85"/>
+    `${segs}${p.saddle === 'none' ? '' : `<path d="M70 124 Q120 112 170 124 Q150 136 120 134 Q90 136 70 124 Z" fill="${p.saddle}" opacity=".85"/>`}
     <circle cx="190" cy="146" r="14" fill="${p.dark}"/><circle cx="196" cy="142" r="2.5" fill="#111"/>`,
     'イモムシ',
   );
 }
 
 // ---------------- タコ ----------------
-function octopus(stage: number): string {
+export function octopus(stage: number): string {
   const p = soften({ body: '#d4b26a', dark: '#9c7a38', ring: '#1e6bff' }, stage);
   const g = uid('oc');
   const arms = [-70, -50, -30, -10, 10, 30, 50, 70]
@@ -324,7 +327,7 @@ function octopus(stage: number): string {
 }
 
 // ---------------- さかな（横から） ----------------
-function fishBody(p: Pal, extra: string, bodyPath: string, eye: [number, number]): string {
+export function fishBody(p: Pal, extra: string, bodyPath: string, eye: [number, number]): string {
   const g = uid('fi');
   return wrap(
     `<defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.top}"/><stop offset="1" stop-color="${p.belly}"/></linearGradient></defs>
@@ -344,8 +347,8 @@ function lionfish(stage: number): string {
   return fishBody(p, spines + fan + stripes, 'M40 122 Q56 92 110 90 Q170 92 200 120 Q170 152 110 154 Q56 152 40 122 Z', [62, 114]);
 }
 
-function stonefish(stage: number): string {
-  const p = soften({ top: '#8a7f6a', belly: '#b3a58a', fin: '#7d725e', line: '#4e4636' }, stage);
+export function stonefish(stage: number, custom?: Pal): string {
+  const p = soften(custom ?? { top: '#8a7f6a', belly: '#b3a58a', fin: '#7d725e', line: '#4e4636' }, stage);
   const warts = [[80, 104], [100, 96], [124, 98], [148, 104], [170, 112], [92, 128], [118, 124], [142, 130], [164, 134], [110, 146]]
     .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${5 + (i % 3) * 2}" fill="${i % 2 ? '#6e6452' : '#a3967c'}" opacity=".9"/>`)
     .join('');
@@ -361,7 +364,7 @@ function puffer(stage: number): string {
 }
 
 // ---------------- クラゲ（カツオノエボシ） ----------------
-function jelly(stage: number): string {
+export function jelly(stage: number): string {
   const p = soften({ float: '#8fbfff', crest: '#c48bff', tent: '#3b6fd8' }, stage);
   const tents = [90, 104, 118, 132, 146, 160].map((x, i) => `<path d="M${x} 120 q${i % 2 ? 10 : -10} 20 0 40 q${i % 2 ? -10 : 10} 20 0 40 q${i % 2 ? 8 : -8} 15 0 30" stroke="${p.tent}" stroke-width="3" fill="none" opacity=".8"/>`).join('');
   return wrap(
@@ -422,14 +425,16 @@ function lizard(stage: number): string {
 }
 
 // ---------------- イモリ（横から） ----------------
-function newt(stage: number): string {
-  const p = soften({ back: '#2b221d', belly: '#e8452a', line: '#120e0c' }, stage);
+export function newt(stage: number, custom?: Pal): string {
+  const p = soften(custom ?? { back: '#2b221d', belly: '#e8452a', line: '#120e0c' }, stage);
   return wrap(
     `<path d="M150 132 Q200 120 230 98 Q210 132 156 146 Z" fill="${p.back}"/>
     <path d="M60 128 Q70 100 120 102 Q160 104 170 130 Q150 152 110 152 Q70 150 60 128 Z" fill="${p.belly}" stroke="${p.line}" stroke-width="2"/>
     <path d="M60 128 Q70 100 120 102 Q160 104 170 130 Q140 124 110 126 Q80 128 60 128 Z" fill="${p.back}"/>
     ${[[90, 140], [110, 144], [130, 142], [150, 138]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#111"/>`).join('')}
     <path d="M86 148 L80 172 M104 150 L102 174 M136 148 L140 172 M152 144 L160 166" stroke="${p.back}" stroke-width="6" stroke-linecap="round"/>
+    ${p.spot ? [[84, 112], [106, 108], [128, 110], [150, 116], [96, 118], [140, 120], [186, 120], [206, 110]].map(([x, y], i) => `<ellipse cx="${x}" cy="${y}" rx="${5 + (i % 2) * 2}" ry="4" fill="${p.spot}"/>`).join('') : ''}
+    ${p.wart ? [[80, 110], [94, 106], [108, 110], [122, 106], [136, 110], [150, 112], [164, 118], [180, 122]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="${p.wart}"/>`).join('') : ''}
     <circle cx="74" cy="118" r="4" fill="#d9a63a"/><circle cx="74" cy="118" r="2" fill="#111"/>`,
     'イモリ',
   );
@@ -471,7 +476,7 @@ function loris(stage: number): string {
 }
 
 // ---------------- ウミヘビ（およいでいる） ----------------
-function seasnake(stage: number): string {
+export function seasnake(stage: number): string {
   const p = soften({ base: '#8fb1cf', band: '#14161c', head: '#6f92b2' }, stage);
   const d = 'M210 150 C180 120 160 180 130 150 C100 120 80 180 50 140';
   return wrap(

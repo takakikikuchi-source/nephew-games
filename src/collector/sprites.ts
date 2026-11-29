@@ -3,6 +3,7 @@ import { bossSvg, creatureSvg } from '../venom/art';
 import type { BossId } from '../venom/data';
 import { SPECIES } from './data/species';
 import { CUSTOM_ART } from './art2';
+import { hasNewArt, newArtSvg } from './art3';
 
 const bossArt = (id: string): string => (CUSTOM_ART[id] ? CUSTOM_ART[id]() : bossSvg(id as BossId));
 
@@ -71,7 +72,8 @@ export function monSprite(sp: string, stage: number, size: number, flip = false)
   let p = cache.get(key);
   if (!p) {
     const s = SPECIES[sp];
-    if (s.art.startsWith('boss:')) {
+    if (hasNewArt(sp)) p = pixelize(newArtSvg(sp, stage, flip), size);
+    else if (s.art.startsWith('boss:')) {
       const base = pixelize(bossArt(s.art.slice(5)), size, s.hue ?? 0);
       p = flip ? base.then(mirror) : base;
     } else p = pixelize(creatureSvg(s.art, stage, flip), size, s.hue ?? 0);
