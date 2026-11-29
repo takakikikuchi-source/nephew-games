@@ -70,10 +70,12 @@ const cam = new THREE.PerspectiveCamera(70, 1, 0.2, 1600);
 const mirL = new THREE.PerspectiveCamera(30, 0.75, 0.4, 260);
 const mirR = new THREE.PerspectiveCamera(30, 0.75, 0.4, 260);
 const rearCam = new THREE.PerspectiveCamera(78, 1.6, 0.2, 90);
+const mirC = new THREE.PerspectiveCamera(18, 3.4, 0.5, 240); // デジタルミラー（うしろの カメラ）
 const rtOpts = { type: THREE.HalfFloatType };
 const rtL = new THREE.WebGLRenderTarget(128, 170, rtOpts);
 const rtR = new THREE.WebGLRenderTarget(128, 170, rtOpts);
 const rtB = new THREE.WebGLRenderTarget(320, 200, rtOpts);
+const rtC = new THREE.WebGLRenderTarget(320, 96, rtOpts);
 const oScene = new THREE.Scene();
 const oCam = new THREE.OrthographicCamera(0, 1, 0, -1, -1, 1);
 const flipGeo = new THREE.PlaneGeometry(1, 1);
@@ -89,9 +91,11 @@ const quad = (rt: THREE.WebGLRenderTarget) => {
 const qL = quad(rtL);
 const qR = quad(rtR);
 const qB = quad(rtB);
+const qC = quad(rtC);
 const elL = $('mirL');
 const elR = $('mirR');
 const elB = $('backmon');
+const elC = $('mirC');
 
 let W = 1;
 let H = 1;
@@ -124,6 +128,11 @@ function layout(): void {
   const bw = Math.min(W * 0.52, 340);
   const bh = bw * 0.62;
   place(elB, qB, { x: (W - bw) / 2, y: H - bh - 10, w: bw, h: bh }, rtB, rearCam);
+  // デジタルミラー（上の まん中）。ナビの 矢印は その 下
+  const cw = THREE.MathUtils.clamp(W * 0.42, 150, 300);
+  const ch = cw / 3.4;
+  place(elC, qC, { x: (W - cw) / 2, y: 10, w: cw, h: ch }, rtC, mirC);
+  $('banner').style.top = `${10 + ch + 14}px`;
   if (map.open) map.show();
 }
 
@@ -783,6 +792,9 @@ function updateCameras(dt: number, time: number): void {
   };
   mir(mirL, truck.mirrorL, -0.13);
   mir(mirR, truck.mirrorR, 0.13);
+  mirC.position.set(0, 2.85, 3.2).applyQuaternion(tq).add(truck.group.position);
+  qTmp.setFromEuler(new THREE.Euler(-0.05, Math.PI, 0, 'YXZ'));
+  mirC.quaternion.copy(tq).multiply(qTmp);
   rearCam.position.copy(truck.rear).applyQuaternion(tq).add(truck.group.position);
   qTmp.setFromEuler(new THREE.Euler(-0.62, Math.PI, 0, 'YXZ'));
   rearCam.quaternion.copy(tq).multiply(qTmp);
@@ -845,8 +857,8 @@ renderer.setAnimationLoop(() => {
   renderer.setRenderTarget(null);
   renderer.render(scene, cam);
   const mirrorsOn = camMode === 0;
-  elL.hidden = elR.hidden = !mirrorsOn;
-  const every = lowQ ? 3 : 2;
+  elL.hidden = elR.hidden = elC.hidden = !mirrorsOn;
+  const every = lowQ ? 4 : 3;
   if (mirrorsOn && frame % every === 0) {
     renderer.setRenderTarget(rtL);
     renderer.render(scene, mirL);
@@ -855,12 +867,16 @@ renderer.setAnimationLoop(() => {
     renderer.setRenderTarget(rtR);
     renderer.render(scene, mirR);
   }
+  if (mirrorsOn && frame % every === 2) {
+    renderer.setRenderTarget(rtC);
+    renderer.render(scene, mirC);
+  }
   if (T.gear === 'R') {
     renderer.setRenderTarget(rtB);
     renderer.render(scene, rearCam);
   }
   renderer.setRenderTarget(null);
-  qL.visible = qR.visible = mirrorsOn;
+  qL.visible = qR.visible = qC.visible = mirrorsOn;
   qB.visible = T.gear === 'R';
   renderer.autoClear = false;
   renderer.render(oScene, oCam);
