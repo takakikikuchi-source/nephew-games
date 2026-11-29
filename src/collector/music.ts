@@ -149,14 +149,28 @@ const BATTLE: Song = {
   loop: { voices: BATTLE_LOOP, drums: ['k...s...k.k.s..h'], drumVol: 0.5 },
 };
 
+// ボス戦：おそく・おもく。つよさと こわさ
 const BOSS: Song = {
-  name: 'boss', bpm: 136, key: 4,
+  name: 'boss', bpm: 96, key: 4,
   intro: {
-    voices: [v(ALARM, 'square', 0.045), v('e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1 e2:1', 'triangle', 0.08)],
-    drums: ['k.k.k.k.ssssssss'],
+    voices: [
+      v('e4:2 e4:2 e4:2 f4:2 e4:8', 'square', 0.05),
+      v('e3:2 e3:2 e3:2 f3:2 e3:8', 'sawtooth', 0.02),
+      v('e1:16', 'triangle', 0.1),
+    ],
+    drums: ['c...t...t.t.tooo'],
+    drumVol: 0.7,
+  },
+  loop: {
+    voices: [
+      v('e5:6 f5:2 e5:4 b4:4 c5:4 b4:4 a#4:8 e5:6 f5:2 g5:4 f5:4 e5:12 r:4 g5:6 a5:2 b5:4 c6:4 b5:4 a5:4 g5:4 f5:4 e5:4 f5:4 g5:2 f5:2 e5:2 d#5:2 e5:16', 'square', 0.045),
+      v('e4:6 f4:2 e4:4 b3:4 c4:4 b3:4 a#3:8 e4:6 f4:2 g4:4 f4:4 e4:12 r:4 g4:6 a4:2 b4:4 c5:4 b4:4 a4:4 g4:4 f4:4 e4:4 f4:4 g4:2 f4:2 e4:2 d#4:2 e4:16', 'sawtooth', 0.018),
+      v('e3:16 c3:8 a#2:8 e3:16 e3:16 g3:16 f3:16 c3:8 b2:8 e3:16', 'sawtooth', 0.014, { detune: 8 }),
+      v('e2:4 e2:4 e2:4 e2:4 c2:4 c2:4 a#1:4 a#1:4 e2:4 e2:4 e2:4 e2:4 e2:4 b1:4 e2:4 f2:4 g2:4 g2:4 a2:4 a2:4 b1:4 b1:4 f2:4 f2:4 c2:4 c2:4 b1:4 b1:4 e2:8 e1:8', 'triangle', 0.1),
+    ],
+    drums: ['t...k...t.k.s...', 't...k...t.k.s.oo'],
     drumVol: 0.65,
   },
-  loop: { voices: [{ ...BATTLE_LOOP[0], wave: 'square', vol: 0.045 }, BATTLE_LOOP[1], BATTLE_LOOP[2]], drums: ['k.h.s.h.k.k.s.hs'], drumVol: 0.6 },
 };
 
 // キメラ戦：こわい
@@ -182,7 +196,7 @@ const CHIMERA: Song = {
   },
 };
 
-// かったとき：「やったー！」と かけあがって → ほっと する
+// かったとき：「やったー！」と かけあがって → おなじ 音いろの まま、ゆっくり おりてきて ほっと する
 const VICTORY: Song = {
   name: 'victory', bpm: 138, key: 0,
   intro: {
@@ -196,10 +210,12 @@ const VICTORY: Song = {
   },
   loop: {
     voices: [
-      v('g5:8 e5:8 f5:8 a5:8 g5:6 f5:2 e5:4 d5:4 c5:16', 'triangle', 0.05),
-      v('e5:8 c5:8 c5:8 f5:8 d5:8 b4:8 g4:16', 'triangle', 0.025),
-      v('c3:16 f3:16 g3:16 c3:16', 'triangle', 0.06),
+      v('e6:4 d6:2 c6:2 g5:8 a5:4 b5:2 c6:2 d6:8 e6:4 f6:2 e6:2 d6:4 c6:2 b5:2 c6:16', 'pulse', 0.045),
+      v('c6:4 b5:2 a5:2 e5:8 f5:4 g5:2 a5:2 b5:8 c6:4 d6:2 c6:2 b5:4 a5:2 g5:2 e5:16', 'square', 0.02),
+      v('c3:4 g3:4 e3:4 g3:4 f3:4 c4:4 g3:4 b3:4 c3:4 a3:4 g3:4 g2:4 c3:8 g2:8', 'triangle', 0.07),
     ],
+    drums: ['k.......h.......'],
+    drumVol: 0.35,
   },
 };
 
