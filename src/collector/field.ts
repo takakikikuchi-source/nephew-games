@@ -1,11 +1,11 @@
 // マップを あるく 画面：えがく・うごく・野生の生き物・話しかける。
 import charPng from './assets/character.png';
 import overPng from './assets/overworld.png';
-import { CENTER_HABITATS, SPECIES, SPECIES_IDS, spotOf, type Spot, type Star } from './data/species';
+import { CENTER_HABITATS, ROUTE_POOL, SPECIES, SPECIES_IDS, spotOf, type Spot, type Star } from './data/species';
 import { HABITAT, MAPS, SOLID, type GameMap, type MapObj, type Npc, type Warp } from './maps';
 import { makeMon, stageOf, type Mon } from './mon';
 import { bossSprite, monSprite } from './sprites';
-import { areaLevels, starRoll } from './bosses';
+import { areaLevels, routeLevels, starRoll } from './bosses';
 import type { BossId } from '../venom/data';
 import type { Pos, Save } from './state';
 
@@ -21,6 +21,7 @@ const C: Record<string, Crop> = {
   flower: [0, 128, 16, 16], tree: [80, 256, 32, 32], rock: [66, 22, 30, 24],
   house1: [96, 0, 80, 80], house2: [176, 0, 80, 80], stall: [288, 356, 80, 88], fountain: [352, 144, 48, 48],
   tower: [0, 336, 48, 112], cave: [168, 500, 48, 44], sign: [544, 32, 17, 18], crates: [480, 0, 32, 32],
+  log: [48, 80, 48, 16], stump: [496, 50, 46, 30], bush: [0, 240, 16, 16],
 };
 
 export interface WildEnt {
@@ -135,6 +136,14 @@ export class Field {
       lv = rand(28, 32);
       const star = Math.random() < 0.7 ? 2 : 3;
       pool = SPECIES_IDS.filter((id) => SPECIES[id].star === star && spotOf(SPECIES[id]) === spot);
+    } else if (w.pool === 'route') {
+      // 野原：どこにでも いる ★と ★★の 生き物だけ。つよさは たおした ボスの 数で きまる
+      const [lo, hi] = routeLevels(this.s);
+      lv = rand(lo, hi);
+      const pick = ROUTE_POOL.filter((id) => spotOf(SPECIES[id]) === spot);
+      const star = Math.random() < 0.8 ? 1 : 2;
+      pool = pick.filter((id) => SPECIES[id].star === star);
+      if (!pool.length) pool = pick;
     } else if (w.pool === 'center') {
       lv = rand(w.lv?.[0] ?? 2, w.lv?.[1] ?? 6);
       pool = SPECIES_IDS.filter((id) => {
@@ -317,7 +326,7 @@ export class Field {
   // テーマ（さばく・うみ・ジャングル）ようの タイルを いちどだけ つくる
   tiles = new Map<string, HTMLCanvasElement>();
   makeTile(name: string): HTMLCanvasElement {
-    const big = name === 'jtree';
+    const big = name === 'jtree' || name === 'ftree';
     const c = document.createElement('canvas');
     c.width = big ? 32 : 16;
     c.height = big ? 32 : 16;
@@ -347,9 +356,13 @@ export class Field {
         g.fillStyle = '#c8ad58';
         g.fillRect(x + 1, 4 + (i % 3), 1, 8);
       }
-    } else if (name === 'jgrass') from('grass', 'brightness(.8) saturate(1.25)');
-    else if (name === 'jtall') from('tall', 'brightness(.74) saturate(1.35) hue-rotate(-10deg)');
-    else if (name === 'jtree') from('tree', 'brightness(.7) saturate(1.3) hue-rotate(-8deg)');
+    } else if (name === 'jgrass') from('grass', 'hue-rotate(28deg) brightness(.66) saturate(1.5)');
+    else if (name === 'jtall') from('tall', 'hue-rotate(32deg) brightness(.6) saturate(1.6)');
+    else if (name === 'jtree') from('tree', 'hue-rotate(30deg) brightness(.55) saturate(1.5)');
+    else if (name === 'fgrass') from('grass', 'brightness(1.08) saturate(1.15)');
+    else if (name === 'ftall') from('tall', 'brightness(1.05) saturate(1.2)');
+    else if (name === 'ftree') from('tree', 'hue-rotate(-12deg) brightness(1.05) saturate(1.1)');
+    else if (name === 'bush' || name === 'jbush') from('bush', name === 'jbush' ? 'hue-rotate(30deg) brightness(.6) saturate(1.5)' : 'none');
     else if (name === 'brick') g.drawImage(this.over, 368, 64, 16, 16, 0, 0, 16, 16);
     else from(name, 'none');
     return c;
@@ -410,7 +423,7 @@ export class Field {
         const sy = y * T - cy;
         if (y < 0 || y >= H || x < 0 || x >= W) continue;
         const th = m.theme;
-        if (c === ',') this.tileImg(th === 'jungle' ? 'jtall' : 'tall', sx, sy);
+        if (c === ',') this.tileImg(th === 'jungle' ? 'jtall' : th === 'forest' ? 'ftall' : 'tall', sx, sy);
         else if (c === ':') this.tileImg('dry', sx, sy);
         else if (c === 'd') this.tileImg('sand', sx, sy);
         else if (c === 'k') this.tileImg('brick', sx, sy);
@@ -427,8 +440,9 @@ export class Field {
             g.fillRect(sx, sy, T, T);
           }
         } else {
-          this.tileImg(th === 'desert' || th === 'beach' ? 'sand' : th === 'jungle' ? 'jgrass' : 'grass', sx, sy);
+          this.tileImg(th === 'desert' || th === 'beach' ? 'sand' : th === 'jungle' ? 'jgrass' : th === 'forest' ? 'fgrass' : 'grass', sx, sy);
           if (c === 'f') this.crop('flower', sx, sy);
+          else if (c === 'b') this.tileImg(th === 'jungle' ? 'jbush' : 'bush', sx, sy);
         }
       }
     // たてもの・き・人・生き物を 下にある じゅんに
@@ -441,6 +455,7 @@ export class Field {
         if (c === '#') {
           if (m.theme === 'desert') list.push({ y: y + 1, f: () => this.crop('rock', x * T - cx - 7, y * T - cy - 12) });
           else if (m.theme === 'jungle') list.push({ y: y + 1, f: () => this.tileImg('jtree', x * T - cx - 8, y * T - cy - 16) });
+          else if (m.theme === 'forest') list.push({ y: y + 1, f: () => this.tileImg('ftree', x * T - cx - 8, y * T - cy - 16) });
           else list.push({ y: y + 1, f: () => this.crop('tree', x * T - cx - 8, y * T - cy - 16) });
         }
         else if (c === 'r') list.push({ y: y + 1, f: () => this.crop('rock', x * T - cx - 7, y * T - cy - 12) });

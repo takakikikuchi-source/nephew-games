@@ -75,6 +75,12 @@ export function areaLevels(s: Save, area: AreaId, dungeon: boolean): [number, nu
   return [lo, lo + 4];
 }
 
+// 野原の 野生の レベル（たおした ボスの 数で 上がる）
+export function routeLevels(s: Save): [number, number] {
+  const n = Object.values(s.bosses).filter((b) => b.beaten).length;
+  return [3 + 3 * n, 7 + 3 * n];
+}
+
 // ★ごとの 出やすさ
 export function starRoll(stage: 1 | 2, dungeon: boolean): 1 | 2 | 3 {
   const t = stage === 1 ? (dungeon ? [70, 27, 3] : [85, 14, 1]) : dungeon ? [45, 42, 13] : [60, 33, 7];

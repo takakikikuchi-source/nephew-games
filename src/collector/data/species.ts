@@ -37,6 +37,8 @@ export function spotOf(s: Species): Spot {
 }
 // まんなかの 野原に 出る（{日本|にほん}の 野原や 森に いるような 生き物だけ）
 export const CENTER_HABITATS = ['field', 'town', 'forest', 'river'];
+// 野原（まんなかの町と エリアの町の あいだ）に いる、どこにでも いる ★と ★★の 生き物
+export const ROUTE_POOL = ['mamushi', 'yamakagashi', 'hikigaeru', 'mitsubachi', 'kabaki', 'uzura', 'hanmyou', 'chadoku', 'imori', 'mizutogari', 'tsumebagan', 'zarahada', 'madara'];
 
 const NEW_INFO: Record<string, [string, string]> = {
   uzura: ['field', 'ヨーロッパから アフリカの {草原|そうげん}や {畑|はたけ}'],

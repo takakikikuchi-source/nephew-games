@@ -11,11 +11,11 @@ import { BOSSES, bossLevel, makeBoss } from './bosses';
 import { SPECIES, STARTERS } from './data/species';
 import { TRAITS } from './data/traits';
 import { Field, type WildEnt } from './field';
-import { MAPS, type Npc, type Warp } from './maps';
+import { MAPS, posOk, type Npc, type Warp } from './maps';
 import { boxHouse, healHouse, openMenu, openShop } from './menus';
 import { spOf, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
-import { bossesBeaten, healAll, loadSave, startWith, writeSave, type Save } from './state';
+import { bossesBeaten, healAll, loadSave, START_POS, startWith, writeSave, type Save } from './state';
 import { $, advance, cancelChoice, chip, choose, hideMsg, say, sayAll, sleep, stars } from './ui';
 
 const style = document.createElement('style');
@@ -65,6 +65,12 @@ async function start(): Promise<void> {
   if (!S.started) {
     await intro();
   }
+  // せかいの 形が かわる まえの セーブは、まんなかの 町から はじめる
+  if (!S.flags.world2 || !posOk(S.pos)) {
+    S.pos = { ...START_POS };
+    S.flags.world2 = true;
+  }
+  if (!posOk(S.lastHeal)) S.lastHeal = { ...START_POS };
   field = new Field($('#field') as HTMLCanvasElement, S, { onWild, onAct, onTalk, onWarp, onStep });
   await field.init();
   updateTop();

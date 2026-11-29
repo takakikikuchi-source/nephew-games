@@ -561,7 +561,7 @@ export const music = new Player();
 // マップ → 曲
 export function songForMap(id: string): string {
   if (id === 'town') return 'start';
-  if (id === 'field0') return 'meadow';
+  if (id.startsWith('route_')) return 'meadow';
   if (id.startsWith('tower')) return 'tower';
   const m = /^(mori|sabaku|umi|jungle)_(town|field|d1|d2)$/.exec(id);
   if (!m) return 'meadow';
