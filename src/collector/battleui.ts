@@ -11,6 +11,7 @@ import { expNeed, maxPP, spOf, stageOf, upsOnMove, type Mon } from './mon';
 import { monSpriteURL } from './sprites';
 import { music } from './music';
 import { ITEMS, addCaught, type ItemId, type Save } from './state';
+import { tameBoss } from './bosses';
 import { $, chip, choose, hpColor, say, sleep, stars, type Choice } from './ui';
 
 export type BattleResult = 'win' | 'lose' | 'run' | 'catch';
@@ -379,7 +380,10 @@ export class BattleView {
     const foe = this.setup.foe;
     await say(`やった！ ${spOf(foe).name}を つかまえた！`);
     foe.hp = Math.max(1, foe.hp);
-    if (this.setup.boss) foe.boss = this.setup.boss;
+    if (this.setup.boss) {
+      foe.boss = this.setup.boss;
+      tameBoss(foe);
+    }
     await this.giveExp(true);
     jar.remove();
     const where = addCaught(this.s, foe);

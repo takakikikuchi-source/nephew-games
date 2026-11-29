@@ -53,6 +53,9 @@ export type BEvent =
   | { t: 'type'; side: Side; type: TypeId }
   | { t: 'wp'; side: Side; ready: boolean };
 
+// ボスの こうげきの つよさ（あそんでみて 調整）
+export const BOSS_POW = 1.2;
+
 export interface BattleOpts {
   boss?: boolean;
   chimera?: boolean;
@@ -142,7 +145,7 @@ export class Battle {
       if (m.kind === 'psn') return o.stacks >= 8 ? 0.4 : 2.2;
       if (m.kind === 'sta') {
         if (m.cure || m.heal || m.regen || m.sleep) return f.stacks >= 5 || f.mon.hp < f.mon.stats.hp * 0.4 ? 2 : 0.15;
-        return f.turnsOut === 0 ? 1.4 : 0.6;
+        return f.turnsOut === 0 ? 0.8 : 0.25;
       }
       return 1.6 * typeMult(m.type, o.typeNow) * ((m.power ?? 40) / 50);
     };
@@ -474,6 +477,7 @@ export class Battle {
     if (otr?.kind === 'pinchGuard' && o.mon.hp < o.mon.stats.hp / 3) d *= 0.5;
     if (this.opts.chimera && o === this.e) d *= 0.85;
     if (this.opts.wild && f === this.e) d *= 0.75; // 野生は すこし よわめ
+    if (this.opts.boss && !this.opts.chimera && f === this.e) d *= BOSS_POW; // ボスは すこし つよめ
     d *= 0.9 + this.rng() * 0.1;
     d *= scale;
     return { dmg: Math.max(1, Math.round(d)), crit };
@@ -533,7 +537,9 @@ export class Battle {
     if (f.mon.hp <= 0) return ev;
     f.turnsOut++;
     if (f.stacks > 0) {
-      const resF = 25 / (25 + f.mon.stats.res);
+      // 毒の ダメージは「あいての どくりょく」と「じぶんの どくたいせい」の くらべっこ
+      const tox = this.f(this.other(side)).mon.stats.tox;
+      const resF = Math.max(0.35, Math.min(1.4, (1.6 * tox) / (tox + f.mon.stats.res)));
       const d = Math.max(1, Math.floor(f.mon.stats.hp * 0.03 * f.stacks * (f.chiPoison ? 1.5 : 1) * resF));
       const dd = this.applyDamage(side, d, ev);
       ev.push({ t: 'tick', side, dmg: dd, hp: f.mon.hp }, { t: 'msg', text: `${nameOf(f)}は {毒|どく}で ${dd}の ダメージ！` });

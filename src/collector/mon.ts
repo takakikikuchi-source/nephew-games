@@ -90,18 +90,31 @@ export function makeMon(sp: string, lv: number, rng: Rng = Math.random, opts: { 
     eggBonus: opts.eggBonus ?? 0,
     miss: { hp: 0, atk: 0, def: 0, spd: 0, tox: 0, res: 0 },
   };
-  for (const e of learnsetOf(m)) if (e.lv <= 1) addMoveAuto(m, e.move);
   while (m.lv < lv) levelUp(m, rng);
-  for (const e of learnsetOf(m)) if (e.lv <= m.lv && !m.moves.some((x) => x.id === e.move)) addMoveAuto(m, e.move);
+  m.moves = autoMoves(m).map((id) => ({ id, pp: 0 }));
+  for (const x of m.moves) x.pp = maxPP(m, x.id);
   m.hp = m.stats.hp;
   return m;
 }
 
-// 野生の生き物は おぼえている わざの うち 新しい4つを もつ
-function addMoveAuto(m: Mon, id: string): void {
-  if (m.moves.some((x) => x.id === id)) return;
-  if (m.moves.length >= 4) m.moves.shift();
-  m.moves.push({ id, pp: maxPP(m, id) });
+// 野生（と つかまえた ばかり）の 生き物の わざ4つ：おぼえた わざから、
+// いちばん つよい こうげき・いちばん つよい どく・きばく・のこりは あたらしい じゅんに えらぶ
+export function autoMoves(m: Mon): string[] {
+  const known: string[] = [];
+  for (const e of learnsetOf(m)) if (e.lv <= m.lv && !known.includes(e.move)) known.push(e.move);
+  const best = (kind: MoveDef['kind']) =>
+    known
+      .filter((id) => MOVES[id].kind === kind && !MOVES[id].struggle)
+      .sort((x, y) => (MOVES[y].power ?? 0) * (MOVES[y].stacks ?? 1) - (MOVES[x].power ?? 0) * (MOVES[x].stacks ?? 1))[0];
+  const pick: string[] = [];
+  const add = (id?: string) => id && !pick.includes(id) && pick.length < 4 && pick.push(id);
+  add(best('atk'));
+  add(best('psn'));
+  add(best('det'));
+  // もう1つ こうげきが あれば それを、なければ あたらしい わざ
+  add(known.filter((id) => MOVES[id].kind === 'atk' && !pick.includes(id)).pop());
+  for (const id of [...known].reverse()) add(id);
+  return known.filter((id) => pick.includes(id));
 }
 
 export interface LevelResult {
@@ -218,3 +231,4 @@ export function healMon(m: Mon): void {
 export function eggBonusOf(a: Mon, b: Mon): number {
   return Math.min(20, Math.floor((a.lv + b.lv) / 2 / 5) + Math.floor((a.eggBonus + b.eggBonus) / 2 / 2));
 }
+

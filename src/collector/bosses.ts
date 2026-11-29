@@ -25,7 +25,7 @@ export const BOSSES: Record<string, BossDef> = {
   },
   hebikui: {
     id: 'hebikui', name: 'ヘビクイワシ', area: 'sabaku',
-    moves: ['kick', 'tsutsuku', 'tsubasa', 'habatakikaze'],
+    moves: ['kick', 'tsutsuku', 'tsubasa', 'maiagaru'],
     intro: ['ヘビクイワシが ながい あしで じめんを けった！', 'ヘビを キックで しとめる とりだ。{爬虫類|はちゅうるい}は とくに きをつけて！'],
   },
   umigame: {
@@ -53,17 +53,34 @@ for (const s of BOSS_SPECIES) SPECIES[s.id] = s;
 export function bossLevel(s: Save, id: string): number {
   const rec = s.bosses[id];
   if (rec?.beaten) return rec.lv; // 再戦は はじめて たおしたときと おなじ つよさ
-  if (id === 'chimera') return 36;
+  if (id === 'chimera') return CHIMERA_LV;
   const n = Object.values(s.bosses).filter((b) => b.beaten).length;
   return 14 + 4 * n;
 }
 
-export function makeBoss(s: Save, id: string): Mon {
-  const lv = bossLevel(s, id);
-  const m = makeMon(`b_${id}`, lv, Math.random, { noGender: true });
+// ボスは HPが おおい（なかまを じゅんばんに だして たおす あいて）
+export const BOSS_HP = 2.2;
+export const CHIMERA_HP = 1.0;
+export const CHIMERA_LV = 34; // シミュレーション：Lv30-34の なかま6ひきで 7%、Lv34-38で 45%（AIどうし）
+export function bossMon(id: string, lv: number, rng: () => number = Math.random): Mon {
+  const m = makeMon(`b_${id}`, lv, rng, { noGender: true });
+  m.stats.hp = Math.round(m.stats.hp * (id === 'chimera' ? CHIMERA_HP : BOSS_HP));
+  m.hp = m.stats.hp;
   m.moves = BOSSES[id].moves.map((mv) => ({ id: mv, pp: 0 }));
   for (const mv of m.moves) mv.pp = maxPP(m, mv.id);
   return m;
+}
+
+// つかまえた ボスは ふつうの HPに もどす
+export function tameBoss(m: Mon): void {
+  const id = m.sp.slice(2);
+  m.stats.hp = Math.round(m.stats.hp / (id === 'chimera' ? CHIMERA_HP : BOSS_HP));
+  m.hp = Math.min(m.hp, m.stats.hp);
+}
+
+export function makeBoss(s: Save, id: string): Mon {
+  const lv = bossLevel(s, id);
+  return bossMon(id, lv);
 }
 
 // エリアの 野生の レベル（強さの段階と、たおした ボスの数で きまる）
