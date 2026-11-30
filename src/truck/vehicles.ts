@@ -299,6 +299,29 @@ export function makeTruck(logo = true, size: TruckSize = '2t'): Truck {
   wheelMount.rotation.x = -0.95;
   wheelMount.add(wheel);
   cockpit.add(wheelMount);
+  // よこの ドアと 窓わく（首を ふって よこを 見た ときに 見える）
+  const doorMat = std({ color: '#3a3e46', roughness: 0.8 });
+  const trimMat = std({ color: '#26282d', roughness: 0.7 });
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.9;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.8, 1.55), doorMat);
+    door.position.set(x, 1.33, -2.3);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.07, 1.55), trimMat);
+    sill.position.set(x - sx * 0.02, 1.75, -2.3);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 1.55), trimMat);
+    top.position.set(x, 2.33, -2.3);
+    const bp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.12), trimMat);
+    bp.position.set(x, 2.04, -1.58);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.5), trimMat);
+    arm.position.set(x - sx * 0.07, 1.55, -2.15);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.16), std({ color: '#9aa0a6', metalness: 0.8, roughness: 0.3 }));
+    handle.position.set(x - sx * 0.05, 1.62, -2.55);
+    cockpit.add(door, sill, top, bp, arm, handle);
+  }
+  // うしろの かべ（運転席の うしろ）
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 0.05), doorMat);
+  backWall.position.set(0, 1.45, -1.42);
+  cockpit.add(backWall);
   cockpit.traverse((o) => ((o as THREE.Mesh).castShadow = false));
   g.add(cockpit);
   // ヘッドライト（夜）

@@ -551,6 +551,10 @@ function setGear(g: Gear): void {
   elB.hidden = g !== 'R';
   truck.reverseMat.emissiveIntensity = g === 'R' ? 2.5 : 0;
   if (g === 'P') checkParked();
+  if (g === 'D' && !lookHinted && started) {
+    lookHinted = true;
+    window.setTimeout(() => toast('まがる まえは 左右を 見よう<small>けしきを ゆびで なぞると、よこが 見えるよ</small>', 3.5), 2500);
+  }
 }
 document.querySelectorAll<HTMLButtonElement>('.gears button').forEach((b) => b.addEventListener('click', () => setGear(b.dataset.g as Gear)));
 function setBlink(side: 'L' | 'R'): void {
@@ -1054,10 +1058,41 @@ function step(dt: number): void {
   sound.reverseBeep(dt, T.gear === 'R' && started);
 }
 
+// ---------------- 首ふり（景色を 指で なぞって 左右を 見る） ----------------
+// ストリートビューと 同じ：右へ なぞると 左が 見える。はなすと ゆっくり 前に もどる
+const look = { yaw: 0, held: false, id: -1, lastX: 0 };
+const LOOK_MAX = 1.5;
+canvas.addEventListener('pointerdown', (e) => {
+  if (camMode !== 0 || look.held) return;
+  look.held = true;
+  look.id = e.pointerId;
+  look.lastX = e.clientX;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!look.held || e.pointerId !== look.id) return;
+  const dx = e.clientX - look.lastX;
+  look.lastX = e.clientX;
+  look.yaw = THREE.MathUtils.clamp(look.yaw + (dx / Math.max(200, W)) * 2.6, -LOOK_MAX, LOOK_MAX);
+});
+const lookUp = (e: PointerEvent) => {
+  if (e.pointerId !== look.id) return;
+  look.held = false;
+  look.id = -1;
+};
+canvas.addEventListener('pointerup', lookUp);
+canvas.addEventListener('pointercancel', lookUp);
+function updateLook(dt: number): void {
+  if (camMode !== 0) look.yaw = 0;
+  else if (!look.held) look.yaw = Math.abs(look.yaw) < 0.002 ? 0 : look.yaw * Math.exp(-dt * 3.2);
+}
+let lookHinted = false;
+
 // ---------------- カメラ ----------------
 const qTmp = new THREE.Quaternion();
 const chasePos = new THREE.Vector3(T.x, 6, T.z + 14);
 function updateCameras(dt: number, time: number): void {
+  updateLook(dt);
   const tq = truck.group.quaternion;
   T.shake = Math.max(0, T.shake - dt);
   const bob = Math.sin(time * 9) * 0.006 * Math.min(1, Math.abs(T.v) / 10) + (T.shake > 0 ? (Math.random() - 0.5) * T.shake * 0.12 : 0);
@@ -1065,7 +1100,7 @@ function updateCameras(dt: number, time: number): void {
     cam.layers.enable(1);
     cam.position.copy(truck.eye).applyQuaternion(tq).add(truck.group.position);
     cam.position.y += bob;
-    qTmp.setFromEuler(new THREE.Euler(-0.035, 0, 0));
+    qTmp.setFromEuler(new THREE.Euler(-0.035, look.yaw, 0, 'YXZ'));
     cam.quaternion.copy(tq).multiply(qTmp);
   } else {
     cam.layers.disable(1);
