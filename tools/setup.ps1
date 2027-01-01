@@ -36,12 +36,14 @@ Copy-Item (Join-Path $here 'update.bat') (Join-Path $Dest 'update.bat') -Force
 # スタートアップに更新用の bat を入れる
 Copy-Item (Join-Path $here 'update.bat') (Join-Path $startup 'NephewGamesUpdate.bat') -Force
 
-# デスクトップにアイコンを作る
+# デスクトップにアイコンを作る（入口ページ 1つだけ。前の版の 別々の アイコンは けす）
+foreach ($n in @('ベノムモンスター', 'しんかんせん うんてんし')) {
+  $oldLnk = Join-Path $desktop ($n + '.lnk')
+  if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force }
+}
 $shell = New-Object -ComObject WScript.Shell
 $links = @(
-  @{ Name = '甥っ子ゲーム（ぜんぶ）'; File = 'index.html' },
-  @{ Name = 'ベノムモンスター'; File = 'venom.html' },
-  @{ Name = 'しんかんせん うんてんし'; File = 'shinkansen.html' }
+  @{ Name = '甥っ子ゲーム（ぜんぶ）'; File = 'index.html' }
 )
 foreach ($l in $links) {
   $lnk = $shell.CreateShortcut((Join-Path $desktop ($l.Name + '.lnk')))
