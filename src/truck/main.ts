@@ -126,7 +126,7 @@ function layout(): void {
   // サイドミラー： 小さめで 景色の 下の すみ（前の 道を かくさない）
   const mw = THREE.MathUtils.clamp(W * 0.14, 50, 92);
   const mh = mw * 1.3;
-  const my = H - mh - 10;
+  const my = H - mh - 16;
   place(elL, qL, { x: 8, y: my, w: mw, h: mh }, rtL, mirL);
   place(elR, qR, { x: W - 8 - mw, y: my, w: mw, h: mh }, rtR, mirR);
   const bw = Math.min(W * 0.52, 340);

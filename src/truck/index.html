@@ -12,7 +12,8 @@ html,body{margin:0;height:100%;background:#0c0d10;color:var(--ink);font-family:"
 button{font-family:inherit;cursor:pointer;touch-action:none}
 #app{position:absolute;inset:0;display:flex;flex-direction:column}
 /* PC など 横長の 画面： スマホと 同じ たて長の 画面を まん中に */
-@media (min-aspect-ratio:3/4){#app{left:50%;right:auto;width:min(100vw,calc(100vh * 0.52));transform:translateX(-50%);box-shadow:0 0 40px rgba(0,0,0,.6)}}
+/* 正方形に ちかい 画面： スマホと 同じ たて長の 画面を まん中に（PC の 横長は 下の PC 用） */
+@media (min-aspect-ratio:3/4) and (max-aspect-ratio:5/4){#app{left:50%;right:auto;width:min(100vw,calc(100vh * 0.52));transform:translateX(-50%);box-shadow:0 0 40px rgba(0,0,0,.6)}}
 #view{position:relative;flex:1 1 58%;min-height:0;overflow:hidden;background:#88a}
 #c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .mirror{position:absolute;border:5px solid #15161a;border-radius:14px 14px 18px 18px;box-shadow:0 3px 8px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.12);pointer-events:none}
@@ -74,6 +75,23 @@ button{font-family:inherit;cursor:pointer;touch-action:none}
 .pedal.press{transform:translateY(5px);box-shadow:0 0 0 #08090b;border-color:var(--acc)}
 #brake{grid-column:1;grid-row:2;align-self:end;height:62%}
 #acc{grid-column:2;grid-row:2}
+#keyhelp{display:none}
+
+/* ---- PC（横長の 画面）： 景色を 大きく、下に 運転席を 横に ならべる ---- */
+@media (min-aspect-ratio:5/4){
+  #dash{height:25vh;min-height:170px;max-height:250px;flex-direction:row;align-items:stretch;justify-content:center;gap:clamp(12px,2.2vw,34px);padding:8px clamp(12px,2vw,30px) 10px}
+  #ctrl{display:contents}
+  .wheelArea{order:1;flex:0 0 auto;height:100%}
+  #wheel{height:calc(100% - 36px);width:auto}
+  #cluster{order:2;height:100%;min-height:0;flex:0 1 auto;align-items:center}
+  #keyhelp{order:3;display:grid;grid-template-columns:auto auto;align-content:center;gap:2px 10px;padding:4px 0;flex:0 1 300px;min-width:0;font-size:12px;color:#aab0b9;line-height:1.25}
+  #keyhelp b{color:#fff;font-weight:900;white-space:nowrap;text-align:right}
+  #keyhelp b i{font-style:normal;display:inline-block;min-width:18px;padding:1px 5px;margin-left:2px;border-radius:5px;border:1.5px solid #5b606a;background:#26292f;text-align:center}
+  #keyhelp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gears{order:4;flex:0 0 72px;justify-content:center}
+  .pedals{order:5;flex:0 0 clamp(170px,17vw,240px);height:100%}
+}
+@media (min-aspect-ratio:5/4) and (max-width:1000px){#keyhelp{display:none}}
 
 #start{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:linear-gradient(170deg,#0f3b7a,#1d5fb8 50%,#3f8f4a);padding:16px;overflow:auto}
 .card{background:rgba(255,255,255,.96);color:#1b2330;border-radius:22px;padding:20px;max-width:460px;width:100%;box-shadow:0 14px 40px rgba(0,0,0,.35);text-align:center}
@@ -161,6 +179,16 @@ button{font-family:inherit;cursor:pointer;touch-action:none}
   </div>
   <div id="dash">
     <div id="cluster"></div>
+    <div id="keyhelp" aria-label="キーボードの そうさ">
+      <b><i>↑</i></b><span>アクセル</span>
+      <b><i>↓</i></b><span>ブレーキ</span>
+      <b><i>←</i><i>→</i></b><span>ハンドル</span>
+      <b><i>P</i><i>R</i><i>D</i></b><span>ギア</span>
+      <b><i>Z</i><i>X</i></b><span>ウインカー</span>
+      <b><i>M</i> <i>H</i></b><span>ナビ ・ クラクション</span>
+      <b><i>V</i> <i>T</i></b><span>してん ・ てんき</span>
+      <b>マウス</b><span>けしきを ひっぱると 左右を 見る</span>
+    </div>
     <div id="ctrl">
       <div class="wheelArea">
         <div class="winkers"><button id="wL" aria-label="左ウインカー">◀</button><button id="wR" aria-label="右ウインカー">▶</button></div>
