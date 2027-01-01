@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>こしがや運送 にっぽん便（見本）</title>
+<title>こしがや運送 にっぽん便</title>
 <style>
 :root{--dash:#1d1f23;--dash2:#2a2d33;--ink:#f1f3f5;--sub:#9aa3ad;--acc:#ffb020;--blue:#1d5fb8}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -11,6 +11,8 @@
 html,body{margin:0;height:100%;background:#0c0d10;color:var(--ink);font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","BIZ UDPGothic","Yu Gothic","Meiryo",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
 button{font-family:inherit;cursor:pointer;touch-action:none}
 #app{position:absolute;inset:0;display:flex;flex-direction:column}
+/* PC など 横長の 画面： スマホと 同じ たて長の 画面を まん中に */
+@media (min-aspect-ratio:3/4){#app{left:50%;right:auto;width:min(100vw,calc(100vh * 0.52));transform:translateX(-50%);box-shadow:0 0 40px rgba(0,0,0,.6)}}
 #view{position:relative;flex:1 1 58%;min-height:0;overflow:hidden;background:#88a}
 #c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .mirror{position:absolute;border:5px solid #15161a;border-radius:14px 14px 18px 18px;box-shadow:0 3px 8px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.12);pointer-events:none}
