@@ -2,6 +2,7 @@
 # ・ゲームを %LOCALAPPDATA%\NephewGames に入れる
 # ・デスクトップにゲームのアイコンを作る
 # ・サインインしたときに自動で最新版にする bat を「スタートアップ」に入れる
+# ・あとで update.bat を ダブルクリックしても 最新版に できる
 #
 # おためし：-TestDir を付けると、このPCの本当のデスクトップやスタートアップは使わず、
 #           指定したフォルダの中に すべて作る（test-setup.bat から使う）
@@ -30,31 +31,17 @@ New-Item -ItemType Directory -Force $Dest | Out-Null
 $play = Join-Path $Dest 'play'
 if (Test-Path $play) { Remove-Item $play -Recurse -Force }
 Copy-Item (Join-Path $root 'play') $play -Recurse
-Copy-Item (Join-Path $here 'update.ps1') (Join-Path $Dest 'update.ps1') -Force
-Copy-Item (Join-Path $here 'update.bat') (Join-Path $Dest 'update.bat') -Force
-
-# スタートアップに更新用の bat を入れる
-Copy-Item (Join-Path $here 'update.bat') (Join-Path $startup 'NephewGamesUpdate.bat') -Force
-
-# デスクトップにアイコンを作る（入口ページ 1つだけ。前の版の 別々の アイコンは けす）
-foreach ($n in @('ベノムモンスター', 'しんかんせん うんてんし')) {
-  $oldLnk = Join-Path $desktop ($n + '.lnk')
-  if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force }
+foreach ($f in @('update.ps1', 'update.bat', 'update-auto.bat', 'finish.ps1')) {
+  Copy-Item (Join-Path $here $f) (Join-Path $Dest $f) -Force
 }
-$shell = New-Object -ComObject WScript.Shell
-$links = @(
-  @{ Name = '甥っ子ゲーム（ぜんぶ）'; File = 'index.html' }
-)
-foreach ($l in $links) {
-  $lnk = $shell.CreateShortcut((Join-Path $desktop ($l.Name + '.lnk')))
-  $lnk.TargetPath = Join-Path $play $l.File
-  $lnk.Save()
-}
+
+# デスクトップの アイコンと、サインインしたときの 自動更新（finish.ps1）
+& (Join-Path $Dest 'finish.ps1') -Dest $Dest -Desktop $desktop -Startup $startup
 
 if ($test) {
   # 電源を入れたときの自動更新を、ここで1回だけ試す
   Write-Host 'GitHub から さいしんばんを とってきます（電源を入れたときと おなじ しょり）…'
-  $env:LOCALAPPDATA = $localApp
+  $env:NEPHEW_TEST_DIR = $TestDir
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dest 'update.ps1')
   $log = Join-Path $Dest 'update.log'
   if (Test-Path $log) { Write-Host ('更新の きろく: ' + (Get-Content $log -Encoding UTF8 | Select-Object -Last 1)) }

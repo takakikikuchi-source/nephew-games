@@ -1,4 +1,6 @@
 @echo off
-rem Update the games when the child account signs in.
-rem This file is copied to the Startup folder by setup.bat.
-start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%LOCALAPPDATA%\NephewGames\update.ps1"
+rem Double-click to update the games now (shows progress). Also refreshes the desktop icon.
+set "PS1=%LOCALAPPDATA%\NephewGames\update.ps1"
+if not exist "%PS1%" set "PS1=%~dp0update.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%" -Show
+pause
