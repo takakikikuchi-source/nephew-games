@@ -57,6 +57,9 @@ node scripts/smoke.mjs shinkansen   # 新幹線を自動プレイ
 1. ゲームを直して `npm run build` する
 2. `git push` する
 3. 甥っ子さんのPCは、次に電源を入れてサインインしたときに自動で最新版になる
+   - すぐに反映したいときは、PCで `%LOCALAPPDATA%\NephewGames\update.bat`（またはダウンロードした `tools\update.bat`）をダブルクリックする。ようすが画面に出る
+   - 更新のたびに `tools\finish.ps1` も動くので、デスクトップのアイコン（名前・絵）や自動更新のしくみを変えたときも、そのまま反映される
+   - アイコンの絵を変えるときは `src/pwa/icon.svg` を直して `node scripts/make-icon.mjs` → `npm run build`
 
 更新の記録は `%LOCALAPPDATA%\NephewGames\update.log` に残ります。失敗したときは前の版のまま遊べます。
 
