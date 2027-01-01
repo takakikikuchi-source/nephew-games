@@ -40,7 +40,7 @@ try {
   $newPlay = Join-Path $src.FullName 'play'
 
   # 中身を確かめてから入れ替える
-  foreach ($f in @('index.html', 'venom.html', 'shinkansen.html')) {
+  foreach ($f in @('index.html', 'venom.html', 'shinkansen.html', 'collector.html', 'truck.html')) {
     if (-not (Test-Path (Join-Path $newPlay $f))) { throw "ダウンロードした中に $f がない" }
   }
   $play = Join-Path $Dest 'play'

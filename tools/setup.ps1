@@ -39,6 +39,7 @@ Copy-Item (Join-Path $here 'update.bat') (Join-Path $startup 'NephewGamesUpdate.
 # デスクトップにアイコンを作る
 $shell = New-Object -ComObject WScript.Shell
 $links = @(
+  @{ Name = '甥っ子ゲーム（ぜんぶ）'; File = 'index.html' },
   @{ Name = 'ベノムモンスター'; File = 'venom.html' },
   @{ Name = 'しんかんせん うんてんし'; File = 'shinkansen.html' }
 )

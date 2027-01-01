@@ -2,41 +2,121 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#141030">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="ゲーム">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-
-<title>ゲームメニュー</title>
+<title>甥っ子ゲーム</title>
 <style>
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;font-family:"BIZ UDPGothic","Meiryo",sans-serif;background:linear-gradient(#bde0fe,#e0f2fe);color:#1b2a41}
-main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px;padding:24px}
-h1{margin:0;font-size:clamp(32px,5vw,52px)}
-.row{display:flex;gap:28px;flex-wrap:wrap;justify-content:center}
-a.game{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(320px,80vw);padding:28px;border-radius:28px;
-  text-decoration:none;color:#fff;font-size:30px;font-weight:700;box-shadow:0 10px 0 rgba(0,0,0,.2);transition:transform .1s}
-a.game:hover{transform:translateY(-4px)}
-a.game span{font-size:96px;line-height:1}
-.venom{background:linear-gradient(#5f3dc4,#2b1a6b)}
-.shin{background:linear-gradient(#1c7ed6,#0b4a8b)}
+/* Layout: one centered column — a short header, then two big game "tickets" side by side that stack on phones */
+:root {
+  --bg: #eef3f8;
+  --fg: #16233a;
+  --muted: #55657d;
+  --card: #ffffff;
+  --line: #d3dce7;
+  --venom: #5b3cc4;
+  --venom-2: #2a1a6b;
+  --venom-ink: #b6ff6a;
+  --shin: #1c6fd1;
+  --shin-2: #0b3f80;
+  --shin-ink: #ffe066;
+  --font-display: "M PLUS Rounded 1c", "BIZ UDPGothic", "Hiragino Maru Gothic ProN", "Meiryo", sans-serif;
+  --font-body: "BIZ UDPGothic", "Hiragino Sans", "Meiryo", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0f1726; --fg: #e8eef7; --muted: #9fb0c8; --card: #18243a; --line: #2a3a55; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0f1726; --fg: #e8eef7; --muted: #9fb0c8; --card: #18243a; --line: #2a3a55; color-scheme: dark; }
+
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 920px; margin: 0 auto; padding-block: 40px 48px; display: flex; flex-direction: column; gap: 28px; }
+header { display: flex; flex-direction: column; gap: 8px; }
+h1 { margin: 0; font-family: var(--font-display); font-weight: 800; font-size: clamp(28px, 5vw, 44px); letter-spacing: .02em; text-wrap: balance; }
+.lead { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.8; }
+
+.games { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.game {
+  position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  padding: 26px 24px 22px; border-radius: 22px; text-decoration: none; color: #fff;
+  box-shadow: 0 10px 0 rgba(0,0,0,.18); transition: transform .12s ease;
+}
+.game:hover { transform: translateY(-3px); }
+.game:focus-visible { outline: 4px solid var(--fg); outline-offset: 4px; }
+.venom { background: linear-gradient(160deg, var(--venom), var(--venom-2)); }
+.shin { background: linear-gradient(160deg, var(--shin), var(--shin-2)); }
+.col2 { background: linear-gradient(160deg, #3f8f4a, #1d3a24); }
+.col2 .name { color: #ffd95a; }
+.col2 .play { color: #1d3a24; }
+.truck { background: linear-gradient(160deg, #1d5fb8, #0f2f5c); }
+.truck .name { color: #ffd0c9; }
+.truck .play { color: #0f2f5c; }
+.who { align-self: flex-start; font-size: 13px; font-weight: 700; letter-spacing: .08em; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.16); }
+.name { font-family: var(--font-display); font-weight: 800; font-size: clamp(26px, 3.6vw, 34px); line-height: 1.25; }
+.venom .name { color: var(--venom-ink); }
+.shin .name { color: var(--shin-ink); }
+.desc { font-size: 15px; line-height: 1.8; color: rgba(255,255,255,.88); }
+.play { margin-top: auto; align-self: flex-start; font-weight: 800; font-size: 18px; padding: 10px 22px; border-radius: 14px; background: #fff; }
+.venom .play { color: var(--venom-2); }
+.shin .play { color: var(--shin-2); }
+.art { position: absolute; right: 18px; top: 14px; font-size: 52px; line-height: 1; opacity: .9; }
+
+.notes { border-top: 1px solid var(--line); padding-top: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+.notes b { color: var(--fg); }
+@media (prefers-reduced-motion: reduce) { .game { transition: none; } .game:hover { transform: none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>どれで あそぶ？</h1>
-  <div class="row">
-    <a class="game venom" href="venom.html"><span>🦂</span>ベノムモンスター</a>
-    <a class="game shin" href="shinkansen.html"><span>🚄</span>しんかんせん<br>うんてんし</a>
+  <header>
+    <h1>どれで あそぶ？</h1>
+    <p class="lead">クリックすると ゲームが はじまります。おわったら ブラウザの「←」で この ページに もどれるよ。おとが でるので、おとの おおきさに きを つけてね。</p>
+  </header>
+
+  <div class="games">
+    <a class="game col2" href="collector.html">
+      <span class="art" aria-hidden="true">🧪</span>
+      <span class="name">ベノム・コレクター2</span>
+      <span class="desc">どくの いきものを つかまえて そだてよう。まんなかの まちから のはらを ぬけて、もり・さばく・うみ・ジャングルの まちへ。タワーの キメラまで あそべるよ。スマホは たてむきで。</span>
+      <span class="play">あそぶ ▶</span>
+    </a>
+    <a class="game truck" href="truck.html">
+      <span class="art" aria-hidden="true">🚚</span>
+      <span class="name">こしがや運送 にっぽん便</span>
+      <span class="desc">トラックの うんてんしゅに なろう。越谷センターで にもつを つんで、ナビを 見ながら 越谷・東京・千葉の お店へ とどけよう。外環道（高速道路）も 走れるよ。雨の日や バス、道路工事も あるよ。とどけると ハンコが もらえて、たくさん とどけると ランクが 上がり、4トントラックにも のれるよ。スマホは たてむきで。</span>
+      <span class="play">うんてんする ▶</span>
+    </a>
+    <a class="game venom" href="venom.html">
+      <span class="art" aria-hidden="true">🦂</span>
+      <span class="name">ベノムモンスター</span>
+      <span class="desc">ほんものの どく いきものを たまごから そだてて、どくを まぜて、つよい ボスと たたかおう。</span>
+      <span class="play">あそぶ ▶</span>
+    </a>
+    <a class="game shin" href="shinkansen.html">
+      <span class="art" aria-hidden="true">🚄</span>
+      <span class="name">しんかんせん うんてんし</span>
+      <span class="desc">うんてんせきから とうかいどうしんかんせんを うんてん。えきに ぴったり とめよう。</span>
+      <span class="play">あそぶ ▶</span>
+    </a>
+  </div>
+
+  <div class="notes">
+    <span><b>🎵 <a href="musicroom.html">ベノム・コレクター2の 音楽を きく</a></b>（ゲームを あそばなくても、ぜんぶの 曲を きけます）</span>
+    <span><b>セーブ</b>は この パソコンの ブラウザの 中に のこります（ブラウザの「閲覧データを削除」を すると きえます）。ベノムモンスターと しんかんせんは「セーブを ファイルに ほぞん」も つかえます。</span>
+    <span><b>ベノム・コレクター2：</b>やじるしキーで あるく、Enter か Z で けってい、Esc か X で もどる。マウスでも あそべます。</span>
+    <span><b>こしがや運送：</b>↑ アクセル、↓ ブレーキ、← → ハンドル（マウスで ハンドルを まわしても OK）。P・R・D で ギア、Z・X で ウインカー、M で ナビ、V で してん、T で てんき、スペースで クラクション。けしきを マウスで ひっぱると 左右が 見えます。</span>
+    <span><b>しんかんせん：</b>アクセルは W（つよく）／S（よわく）、ブレーキは ↓（つよく）／↑（ゆるめる）。D でドア、A でアナウンス、スペースで警笛。</span>
   </div>
 </main>
-<script>
-// ホーム画面に追加して ひらいた とき、ネットが なくても あそべるように（GitHub Pages だけ）
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(function () {});
-</script>
 </body>
 </html>
